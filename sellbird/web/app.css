@@ -1808,6 +1808,9 @@ th { font: 500 12px/16px var(--sans); letter-spacing: 0; text-transform: none; c
 
 /* One column: panels of equal weight, never two of different heights side by side. */
 .secs.one { grid-template-columns: minmax(0, 1fr); }
+/* One column: a lead panel's span 2 would add an empty second column and
+   make it a gap wider than the panels around it. */
+.secs.one > .sec.lead { grid-column: 1 / -1; }
 .secs.pending { visibility: hidden; }
 
 /* Stat tiles are links: the whole tile, with a chevron. */
