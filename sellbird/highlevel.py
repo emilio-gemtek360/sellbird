@@ -50,6 +50,8 @@ logger = logging.getLogger("sellbird.highlevel")
 
 BASE_URL = "https://services.leadconnectorhq.com"
 API_VERSION = "2021-07-28"
+# Contact search answers only to v3 (an older Version header returns no matches).
+SEARCH_API_VERSION = "v3"
 TIMEOUT_SECONDS = 20.0
 # The event-delivery key this sync uses in event_deliveries, per sub-account.
 ENDPOINT = "highlevel"
@@ -143,10 +145,11 @@ class HighLevelAPI:
                         "Accept": "application/json", "Content-Type": "application/json",
                         "User-Agent": "Sellbird-HighLevel/1"}
 
-    async def _call(self, method: str, path: str, *, json=None, params=None) -> dict:
+    async def _call(self, method: str, path: str, *, json=None, params=None, version: str = "") -> dict:
+        headers = dict(self.headers, Version=version) if version else self.headers
         try:
             response = await self.client.request(method, BASE_URL + path, json=json,
-                                                 params=params, headers=self.headers)
+                                                 params=params, headers=headers)
         except Exception as e:   # a timeout, a refused connection
             raise HighLevelError(f"{method} {path} got no answer ({type(e).__name__})") from None
         if response.status_code == 429:
@@ -197,11 +200,16 @@ class HighLevelAPI:
     async def emails_tagged(self, tag_name: str) -> list[str]:
         """Every email address on a contact carrying ``tag_name``."""
         found: list[str] = []
+        search_after = None
         for page in range(1, MAX_SEARCH_PAGES + 1):
-            answer = await self._call("POST", "/contacts/search", json={
-                "locationId": self.location_id, "page": page, "pageLimit": SEARCH_PAGE,
-                "filters": [{"field": "tags", "operator": "contains", "value": tag_name}]})
+            body = {"locationId": self.location_id, "page": page, "pageLimit": SEARCH_PAGE,
+                    "filters": [{"field": "tags", "operator": "eq",
+                                 "value": str(tag_name).strip().lower()}]}
+            if search_after:
+                body["searchAfter"] = search_after
+            answer = await self._call("POST", "/contacts/search", json=body, version=SEARCH_API_VERSION)
             contacts = answer.get("contacts") or []
+            search_after = contacts[-1].get("searchAfter") if contacts else None
             for c in contacts:
                 for email in [c.get("email")] + list(c.get("additionalEmails") or []):
                     if isinstance(email, dict):
@@ -209,7 +217,8 @@ class HighLevelAPI:
                     if email and "@" in str(email):
                         found.append(str(email).strip().lower())
             total = answer.get("total")
-            if len(contacts) < SEARCH_PAGE or (isinstance(total, int) and page * SEARCH_PAGE >= total):
+            if (len(contacts) < SEARCH_PAGE or answer.get("hasMore") is False
+                    or (isinstance(total, int) and page * SEARCH_PAGE >= total)):
                 break
         return sorted(set(found))
 

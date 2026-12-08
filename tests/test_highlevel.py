@@ -246,6 +246,9 @@ def test_contacts_with_a_do_not_email_tag_are_suppressed(state):
     assert report["do_not_email_added"] == 130
     assert len([p for p in fake.paths() if p == "/contacts/search"]) == 2      # paged
     assert run(state.suppressed_among(["owner7@example.com"]))
+    search = next(c for c in fake.calls if c["path"] == "/contacts/search")
+    assert search["headers"]["Version"] == "v3"
+    assert search["json"]["filters"] == [{"field": "tags", "operator": "eq", "value": "client"}]
     # Not checked again until it is due.
     fake.calls.clear()
     run(highlevel.sync(config, state, client=fake))
