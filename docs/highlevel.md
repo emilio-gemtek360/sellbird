@@ -69,7 +69,17 @@ lands in the real one.
      do_not_email_tags: [client]
    ```
 
-7. **Run one pass** and look at the test sub-account:
+7. **Try every kind of change on a made-up contact**:
+
+   ```bash
+   sellbird highlevel test --write
+   ```
+
+   It creates `sellbird-test@example.com`, adds tags and a note, puts it in
+   the pipeline and moves it one stage, then searches for it by tag. Each
+   step prints ok or why it failed. Delete the test contact afterwards.
+
+8. **Run one pass** and look at the test sub-account:
 
    ```bash
    sellbird highlevel sync              # what happened since the sync was turned on
@@ -80,7 +90,7 @@ lands in the real one.
    `sellbird highlevel` on its own shows whether the sync is on, which
    sub-account it points at, and what is missing.
 
-8. **Move to the real sub-account** when it looks right: make a token there
+9. **Move to the real sub-account** when it looks right: make a token there
    the same way, replace both values in `.env`, update `pipeline_id` and
    `stage_ids` from `sellbird highlevel pipelines` (ids differ between
    sub-accounts), then run `sellbird highlevel sync --backfill` once.
