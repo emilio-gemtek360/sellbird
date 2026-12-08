@@ -315,3 +315,17 @@ def test_email_logging_can_be_turned_off(state):
     _send_first_email(state)
     run(highlevel.sync(config, state, client=fake))
     assert "/contacts/upsert" in fake.paths() and _notes(fake) == []
+
+
+def test_the_write_check_makes_each_kind_of_change_on_a_made_up_contact(state):
+    config = _config(pipeline_id="pl_1", stage_ids={"new": "st_new", "talking": "st_talk"})
+    fake = FakeHighLevel(tagged={"sellbird-test": ["sellbird-test@example.com"]})
+    steps = run(highlevel.write_check(config, highlevel.HighLevelAPI(TOKEN, LOCATION, fake)))
+    assert [s for s, r in steps if r != "ok"] == []
+    assert [s for s, _ in steps] == ["create contact", "add tags", "add note", "create opportunity",
+                                     "move opportunity", "search by tag"]
+    assert fake.calls[0]["json"]["email"] == "sellbird-test@example.com"
+
+    refused = FakeHighLevel(fail={"/contacts/upsert": 401})
+    steps = run(highlevel.write_check(config, highlevel.HighLevelAPI(TOKEN, LOCATION, refused)))
+    assert steps == [("create contact", "failed: HighLevel refused the token (check it and its scopes)")]

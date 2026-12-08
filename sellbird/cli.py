@@ -1348,6 +1348,13 @@ def cmd_highlevel(args):
         async with httpx.AsyncClient(timeout=highlevel.TIMEOUT_SECONDS, follow_redirects=False) as client:
             api = highlevel._api(config, client)
             try:
+                if args.highlevel_action == "test" and args.write:
+                    print(f"\n  Writing a made-up test contact ({highlevel.TEST_CONTACT['email']}) "
+                          f"to sub-account {api.location_id}:")
+                    for name, result in await highlevel.write_check(config, api):
+                        print(f"    {name:<20} {result}")
+                    print("\n  Delete the test contact in HighLevel when you've looked at it.\n")
+                    return 0
                 if args.highlevel_action in ("test", "pipelines"):
                     pipelines = await api.pipelines()
                     print(f"\n  Connected to sub-account {api.location_id}. "
@@ -1648,6 +1655,8 @@ def main():
     sub = subparsers.add_parser("highlevel", help="HighLevel sync: status | test | pipelines | sync [--backfill]")
     sub.add_argument("highlevel_action", nargs="?", default="status",
                      choices=["status", "test", "pipelines", "sync"])
+    sub.add_argument("--write", action="store_true",
+                     help="test: also create a made-up test contact, tags, a note and an opportunity")
     sub.add_argument("--backfill", action="store_true",
                      help="sync: also send everyone already emailed, not only new ones")
     sub.set_defaults(func=cmd_highlevel)

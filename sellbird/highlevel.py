@@ -392,6 +392,49 @@ async def pull_do_not_email(config, state, api, *, force: bool = False) -> int:
     return added
 
 
+TEST_CONTACT = {"email": "sellbird-test@example.com", "first_name": "Sellbird", "last_name": "Test",
+                "company": "Sellbird test contact"}
+
+
+async def write_check(config, api: HighLevelAPI) -> list[tuple[str, str]]:
+    """Make each kind of change the sync makes, on one made-up contact
+    (sellbird-test@example.com), so a test sub-account shows what to expect.
+    Returns (step, result) pairs; stops at the first refusal. Nothing is
+    deleted afterwards: remove the test contact in HighLevel when done."""
+    hl = settings_of(config)
+    steps: list[tuple[str, str]] = []
+
+    async def step(name, coro):
+        try:
+            result = await coro
+            steps.append((name, "ok"))
+            return result, True
+        except HighLevelError as e:
+            steps.append((name, f"failed: {e}"))
+            return None, False
+
+    contact_id, ok = await step("create contact", api.upsert_contact(TEST_CONTACT))
+    if not ok:
+        return steps
+    test_tag = tag(hl.tag_prefix, "test")
+    _, ok = await step("add tags", api.add_tags(contact_id, [hl.tag_prefix.strip() or "sellbird", test_tag]))
+    if ok:
+        await step("add note", api.add_note(contact_id, "Test note from `sellbird highlevel test --write`."))
+    if hl.pipeline_id:
+        name = "Sellbird test contact - Sellbird Test"
+        stages = hl.stage_ids or {}
+        await step("create opportunity", api.upsert_opportunity(
+            contact_id, hl.pipeline_id, name, stage_id=stages.get("new", "")))
+        if stages.get("talking"):
+            await step("move opportunity", api.upsert_opportunity(
+                contact_id, hl.pipeline_id, name, stage_id=stages["talking"]))
+    found, ok = await step("search by tag", api.emails_tagged(test_tag))
+    if ok and TEST_CONTACT["email"] not in (found or []):
+        steps[-1] = ("search by tag", "ran, but the test contact wasn't found yet "
+                                      "(HighLevel's search can lag a minute; run it again)")
+    return steps
+
+
 async def backfill(config, state, *, client=None) -> int:
     """Push everyone Sellbird has already emailed, with their emails as
     notes. Returns how many emails were mirrored."""
