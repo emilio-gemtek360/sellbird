@@ -940,6 +940,23 @@ class HighLevelConfig(BaseModel):
         return v
 
 
+class DashboardConfig(BaseModel):
+    # The name the dashboard shows where it would say "Sellbird": page
+    # titles, labels, who sent a message. Blank keeps "Sellbird". Display
+    # only: commands, files and config keys keep their names.
+    name: str = ""
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _name(cls, v):
+        v = " ".join(str(v or "").split())
+        if len(v) > 40:
+            raise ValueError("dashboard.name is 40 characters at most")
+        if any(c in v for c in "<>&\"'`\\"):
+            raise ValueError("dashboard.name can't contain < > & quotes or backslashes")
+        return v
+
+
 class SellbirdConfig(BaseModel):
     persona: PersonaConfig
     product: ProductConfig
@@ -955,6 +972,7 @@ class SellbirdConfig(BaseModel):
     texting: TextingConfig = TextingConfig()
     inbound: InboundConfig = InboundConfig()
     mentions: MentionsConfig = MentionsConfig()
+    dashboard: DashboardConfig = DashboardConfig()
     # The file it was loaded from, so a running Sellbird can re-read the
     # sending mode from that same file (refresh_sending_mode).
     _source_path: str | None = PrivateAttr(default=None)

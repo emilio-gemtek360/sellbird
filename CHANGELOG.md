@@ -9,6 +9,10 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Your own name on the dashboard.** `dashboard.name` in the config shows
+  that name wherever the dashboard would say "Sellbird" (page titles, labels,
+  who sent a message). Display only: commands, files and settings keep their
+  names. Blank keeps "Sellbird".
 - **HighLevel sync.** With `highlevel.enabled`, Sellbird mirrors what it does
   into one HighLevel sub-account: a contact for each person once they are
   emailed (or once they reply: `sync_from`), tags for replies, their intent,

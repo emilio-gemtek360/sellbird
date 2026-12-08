@@ -4644,6 +4644,32 @@ async def get_runs_api():
 WEB_DIR = (Path(__file__).resolve().parent / "web")
 
 
+# dashboard.name in the config: the page says it wherever it would say
+# "Sellbird". Whole words only, so code names like loadSellbirdStatus stay.
+_BRAND_WORD = re.compile(r"\bSellbird\b")
+_brand_cache: tuple[float, str] = (0.0, "")
+
+
+def _display_name() -> str:
+    """dashboard.name from the config, re-read at most every few seconds."""
+    global _brand_cache
+    now = time.monotonic()
+    if _brand_cache[0] and now - _brand_cache[0] < 5:
+        return _brand_cache[1]
+    try:
+        from sellbird.config import load_config
+        name = load_config().dashboard.name.strip()
+    except Exception:
+        name = ""
+    _brand_cache = (now, name)
+    return name
+
+
+def _branded(text: str, name: str | None = None) -> str:
+    name = _display_name() if name is None else name
+    return _BRAND_WORD.sub(name, text) if name else text
+
+
 TEXT_TYPES = {".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
 BINARY_TYPES = {".woff2": "font/woff2", ".woff": "font/woff", ".png": "image/png"}
 
@@ -4668,8 +4694,11 @@ async def static_file(path: str):
             media_type=BINARY_TYPES[target.suffix],
             headers={"Cache-Control": "public, max-age=604800"},
         )
+    text = target.read_text(encoding="utf-8")
+    if target.suffix in (".js", ".html"):
+        text = _branded(text)
     return PlainTextResponse(
-        target.read_text(encoding="utf-8"),
+        text,
         media_type=TEXT_TYPES.get(target.suffix, "text/plain"),
         headers={"Cache-Control": "no-store"},
     )
@@ -4677,7 +4706,7 @@ async def static_file(path: str):
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard():
-    return (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    return _branded((WEB_DIR / "index.html").read_text(encoding="utf-8"))
 
 
 class DashboardSetupError(Exception):
