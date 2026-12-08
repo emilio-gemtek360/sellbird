@@ -197,6 +197,26 @@ class HighLevelAPI:
                                   params={"locationId": self.location_id})
         return answer.get("pipelines") or []
 
+    async def search_probe(self, tag_name: str) -> str:
+        """What a tag search answers, without any contact's details: for
+        `sellbird highlevel test --write` when the search finds nothing."""
+        parts = []
+        for operator in ("eq", "contains"):
+            for version in (SEARCH_API_VERSION, API_VERSION):
+                try:
+                    answer = await self._call("POST", "/contacts/search", version=version, json={
+                        "locationId": self.location_id, "page": 1, "pageLimit": 20,
+                        "filters": [{"field": "tags", "operator": operator,
+                                     "value": str(tag_name).strip().lower()}]})
+                except HighLevelError as e:
+                    parts.append(f"{operator}/{version}: {e}")
+                    continue
+                contacts = answer.get("contacts") or []
+                first = contacts[0] if contacts and isinstance(contacts[0], dict) else {}
+                parts.append(f"{operator}/{version}: {len(contacts)} back, total={answer.get('total')}, "
+                             f"answer keys={sorted(answer)[:8]}, contact keys={sorted(first)[:12]}")
+        return " | ".join(parts)
+
     async def emails_tagged(self, tag_name: str) -> list[str]:
         """Every email address on a contact carrying ``tag_name``."""
         found: list[str] = []
@@ -439,8 +459,12 @@ async def write_check(config, api: HighLevelAPI) -> list[tuple[str, str]]:
                 contact_id, hl.pipeline_id, name, stage_id=stages["talking"]))
     found, ok = await step("search by tag", api.emails_tagged(test_tag))
     if ok and TEST_CONTACT["email"] not in (found or []):
-        steps[-1] = ("search by tag", "ran, but the test contact wasn't found yet "
-                                      "(HighLevel's search can lag a minute; run it again)")
+        try:
+            probe = await api.search_probe(test_tag)
+        except Exception as e:      # the probe only explains; it never fails the check
+            probe = type(e).__name__
+        steps[-1] = ("search by tag", "ran, but the test contact wasn't found "
+                                      "(HighLevel's search can lag a minute). What it answered: " + probe)
     return steps
 
 

@@ -332,3 +332,12 @@ def test_the_write_check_makes_each_kind_of_change_on_a_made_up_contact(state):
     refused = FakeHighLevel(fail={"/contacts/upsert": 401})
     steps = run(highlevel.write_check(config, highlevel.HighLevelAPI(TOKEN, LOCATION, refused)))
     assert steps == [("create contact", "failed: HighLevel refused the token (check it and its scopes)")]
+
+
+def test_a_search_miss_reports_what_highlevel_answered_without_contact_details(state):
+    config = _config()
+    fake = FakeHighLevel(tagged={"sellbird-test": ["someone-else@example.com"]})
+    steps = run(highlevel.write_check(config, highlevel.HighLevelAPI(TOKEN, LOCATION, fake)))
+    result = dict(steps)["search by tag"]
+    assert "eq/v3: 1 back" in result and "contains/2021-07-28" in result
+    assert "someone-else@example.com" not in result
