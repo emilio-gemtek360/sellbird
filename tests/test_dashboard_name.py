@@ -24,6 +24,8 @@ def test_served_index_uses_name(monkeypatch):
     html = asyncio.run(dashboard.dashboard())
     assert "Example Prospector" in html
     assert "<title>Sellbird" not in html
+    assert '<span class="logo-text">Example Prospector</span>' in html
+    assert 'class="logo"' not in html
 
 
 def test_served_js_uses_name_and_css_does_not(monkeypatch):

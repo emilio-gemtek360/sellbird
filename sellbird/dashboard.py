@@ -4706,7 +4706,14 @@ async def static_file(path: str):
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard():
-    return _branded((WEB_DIR / "index.html").read_text(encoding="utf-8"))
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    name = _display_name()
+    if name:
+        # The top-left wordmark is a drawing of the word Sellbird: with a
+        # name of your own, the name is written there instead.
+        html = html.replace('<span class="logo" role="img" aria-label="Sellbird"></span>',
+                            f'<span class="logo-text">{name}</span>', 1)
+    return _branded(html, name)
 
 
 class DashboardSetupError(Exception):
