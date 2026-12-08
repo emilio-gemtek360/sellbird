@@ -132,7 +132,7 @@ minutes, 30 minutes and so on, up to a day). A refused token or HighLevel's
 rate limit stops that pass, and the next heartbeat tries again. A person
 HighLevel won't accept (a malformed address) is skipped so the rest still
 sync. Sellbird uses HighLevel's API v2 (`services.leadconnectorhq.com`,
-`Version: 2021-07-28`).
+`Version: 2021-07-28`; the contact search by tag uses `Version: v3`).
 
 Changes are read from Sellbird's event record, which keeps three days. If
 Sellbird was stopped for longer, `sellbird highlevel sync --backfill` brings
