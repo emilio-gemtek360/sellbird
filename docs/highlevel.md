@@ -8,7 +8,8 @@ What Sellbird puts in HighLevel:
 
 | When | In HighLevel |
 |---|---|
-| Their first email is sent | A contact (source "Sellbird"), tagged `sellbird` and `sellbird-emailed` |
+| Their first email is sent | A contact (source "Sellbird"), tagged `sellbird` and `sellbird-emailed`, with the email as a note |
+| A follow-up or an answer is sent | The email as a note on that contact |
 | They reply | Tags `sellbird-replied` and what the reply reads as (`sellbird-interested`, `sellbird-said-yes`, `sellbird-question`, `sellbird-not-interested`, `sellbird-opted-out`, ...), and the reply as a note |
 | A meeting is booked | Tag `sellbird-meeting-booked` and a note with the time |
 | Their stage changes | Tag `sellbird-stage-<stage>`, and the opportunity moves to the stage you mapped |
@@ -94,6 +95,7 @@ lands in the real one.
 |---|---|---|
 | `enabled` | `false` | Turns the sync on |
 | `sync_from` | `emailed` | Who goes to HighLevel: `emailed` once their first email is sent, `replied` only once they write back, book or move forward, `all` as soon as they are found |
+| `log_emails` | `true` | Each email Sellbird sends is saved as a note on the contact |
 | `tag_prefix` | `sellbird` | The start of every tag Sellbird adds |
 | `pipeline_id` | empty | An opportunity per person in this pipeline. Empty = no opportunities |
 | `stage_ids` | empty | Sellbird stage (`new`, `talking`, `meeting_booked`, `proposal`, `won`, `lost`) to HighLevel stage id. A stage left out leaves the opportunity where it is. `won` and `lost` also set the opportunity's status |
@@ -101,6 +103,17 @@ lands in the real one.
 | `check_do_not_email_every_hours` | `6` | How often those tags are read |
 | `token_env` | `HIGHLEVEL_TOKEN` | The `.env` variable holding the token |
 | `location_id_env` | `HIGHLEVEL_LOCATION_ID` | The `.env` variable holding the Location ID |
+
+## Why emails don't go out through HighLevel
+
+Sellbird sends from your own mailbox (a Google Workspace inbox on a separate
+sending domain is the recommended setup) and logs every email on the
+HighLevel contact, so you see the whole thread there. HighLevel's own email
+service is built for marketing to people who opted in. Cold email from it
+tends to land in spam and can get a sub-account's sending paused. Cold texts
+are never sent: US law (TCPA) and the carrier rules for business numbers
+need the person's consent first, and Sellbird texts only people with a
+recorded yes (`docs/texting.md`).
 
 ## When a call fails
 

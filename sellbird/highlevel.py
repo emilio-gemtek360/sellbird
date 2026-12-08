@@ -9,7 +9,8 @@ turned on, Sellbird mirrors what it does there, so leads live in one place:
 - more **tags** as things happen: ``sellbird-replied``, the reply's intent
   (``sellbird-interested``, ``sellbird-said-yes``, ...),
   ``sellbird-meeting-booked`` and the stage they move to;
-- each **reply** saved as a note on the contact, and each booking too;
+- each **email Sellbird sends** (first email, follow-ups, answers) and each
+  **reply** saved as a note on the contact, and each booking too;
 - an **opportunity** in the pipeline you choose, moved to the HighLevel stage
   you map each Sellbird stage to, and marked won or lost with it.
 
@@ -300,21 +301,43 @@ async def handle_event(config, state, api: HighLevelAPI, event: dict) -> bool:
     return False
 
 
-async def _sync_first_emails(config, state, api, report) -> None:
+def _email_note(row: dict) -> str:
+    what = "Reply" if row.get("kind") == "reply" else f"Email {row.get('step') or 1}"
+    return (f"{what} sent by Sellbird to {row.get('to_email', '')}\n"
+            f"Subject: {row.get('subject') or ''}\n\n{row.get('body') or ''}")
+
+
+async def handle_sent_email(config, state, api, row: dict) -> bool:
+    """Mirror one sent email. The first email of a sequence makes the person a
+    contact (with sync_from emailed or all); any later email is logged as a
+    note on a contact that already exists. True when HighLevel was called."""
+    hl = settings_of(config)
+    pid = row["prospect_id"]
+    first = row.get("kind") == "sequence" and int(row.get("step") or 1) == 1
+    note = _email_note(row) if hl.log_emails else ""
+    if first and hl.sync_from in ("emailed", "all"):
+        return await push(config, state, api, pid, tags=["emailed"], note=note)
+    if note and (await _known(state, api, pid) or hl.sync_from == "all"):
+        return await push(config, state, api, pid, note=note)
+    return False
+
+
+async def _sync_sent_emails(config, state, api, report) -> None:
     cursor_key = _key(api, _SETTING_SENT_CURSOR)
     cursor = await state.get_setting(cursor_key)
     if not cursor:   # first run: from now on; `sellbird highlevel sync --backfill` does the past
         await state.set_setting(cursor_key, _utcnow().isoformat())
         return
-    for row in await state.first_emails_sent_since(cursor, BATCH):
+    for row in await state.emails_sent_since(cursor, BATCH):
         try:
-            if await push(config, state, api, row["prospect_id"], tags=["emailed"]):
-                report["contacts"] += 1
+            if await handle_sent_email(config, state, api, row):
+                report["contacts" if row.get("kind") == "sequence" and int(row.get("step") or 1) == 1
+                       else "updates"] += 1
         except HighLevelError as e:
             if e.status not in (400, 404, 422):
                 raise          # try this one again next cycle
             report["failed"] += 1   # HighLevel won't take this one; don't hold up the rest
-            logger.warning(f"HighLevel: skipped one contact: {e}")
+            logger.warning(f"HighLevel: skipped one email: {e}")
         await state.set_setting(cursor_key, row["sent_at"])
 
 
@@ -370,7 +393,8 @@ async def pull_do_not_email(config, state, api, *, force: bool = False) -> int:
 
 
 async def backfill(config, state, *, client=None) -> int:
-    """Push everyone Sellbird has already emailed. Returns how many."""
+    """Push everyone Sellbird has already emailed, with their emails as
+    notes. Returns how many emails were mirrored."""
     own = client is None
     if own:
         import httpx
@@ -379,11 +403,11 @@ async def backfill(config, state, *, client=None) -> int:
         api = _api(config, client)
         count, cursor = 0, ""
         while True:
-            rows = await state.first_emails_sent_since(cursor, BATCH)
+            rows = await state.emails_sent_since(cursor, BATCH)
             if not rows:
                 break
             for row in rows:
-                if await push(config, state, api, row["prospect_id"], tags=["emailed"]):
+                if await handle_sent_email(config, state, api, row):
                     count += 1
                 cursor = row["sent_at"]
         if cursor and cursor > (await state.get_setting(_key(api, _SETTING_SENT_CURSOR)) or ""):
@@ -411,8 +435,7 @@ async def sync(config, state, *, client=None) -> dict:
     try:
         api = _api(config, client)
         try:
-            if settings_of(config).sync_from in ("emailed", "all"):
-                await _sync_first_emails(config, state, api, report)
+            await _sync_sent_emails(config, state, api, report)
             await _sync_events(config, state, api, report)
             report["do_not_email_added"] = await pull_do_not_email(config, state, api)
         except HighLevelError as e:

@@ -275,3 +275,43 @@ def test_switching_from_a_test_sub_account_to_the_real_one_starts_clean(state, m
     run(highlevel.sync(config, state, client=real))
     upserts = [c for c in real.calls if c["path"] == "/contacts/upsert"]
     assert upserts and upserts[0]["json"]["locationId"] == "loc_real_456"   # not the test contact id
+
+
+def _notes(fake):
+    return [c["json"]["body"] for c in fake.calls if c["path"].endswith("/notes")]
+
+
+def test_every_email_sellbird_sends_is_logged_as_a_note(state):
+    config, fake = _config(), FakeHighLevel()
+    _add(state)
+    _prime(config, state, fake)
+    _send_first_email(state)
+    run(highlevel.sync(config, state, client=fake))
+    assert any("Email 1 sent by Sellbird" in n and "Subject: Hi" in n and "Hello" in n for n in _notes(fake))
+    fake.calls.clear()
+    item = run(state.add_outbox_item(prospect_id="p1", to_email="avery@example.com", subject="Re: Hi",
+                                     body="A second note", send_at="2026-01-01T00:00:00",
+                                     status="approved", campaign_id="camp1", step=2))
+    run(state.update_outbox_item(item, status="sent", sent_at=highlevel._utcnow().isoformat()))
+    report = run(highlevel.sync(config, state, client=fake))
+    assert report["updates"] == 1
+    assert any("Email 2" in n and "A second note" in n for n in _notes(fake))
+    assert "/contacts/upsert" not in fake.paths()                       # contact id remembered
+
+
+def test_follow_ups_to_someone_not_in_highlevel_are_not_logged_in_replied_mode(state):
+    config, fake = _config(sync_from="replied"), FakeHighLevel()
+    _add(state)
+    _prime(config, state, fake)
+    _send_first_email(state)
+    run(highlevel.sync(config, state, client=fake))
+    assert fake.paths() == []
+
+
+def test_email_logging_can_be_turned_off(state):
+    config, fake = _config(log_emails=False), FakeHighLevel()
+    _add(state)
+    _prime(config, state, fake)
+    _send_first_email(state)
+    run(highlevel.sync(config, state, client=fake))
+    assert "/contacts/upsert" in fake.paths() and _notes(fake) == []

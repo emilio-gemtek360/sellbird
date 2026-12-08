@@ -916,6 +916,8 @@ class HighLevelConfig(BaseModel):
     # Who goes to HighLevel: "emailed" (once their first email is sent),
     # "replied" (only once they write back or book) or "all" (everyone found).
     sync_from: str = "emailed"
+    # Each email Sellbird sends is saved as a note on the HighLevel contact.
+    log_emails: bool = True
     # Every tag Sellbird adds starts with this, so they are easy to filter.
     tag_prefix: str = "sellbird"
     # An opportunity in this pipeline for each synced person. Empty = contacts
