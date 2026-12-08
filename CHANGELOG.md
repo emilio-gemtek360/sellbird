@@ -7,6 +7,18 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **HighLevel sync.** With `highlevel.enabled`, Sellbird mirrors what it does
+  into one HighLevel sub-account: a contact for each person once they are
+  emailed (or once they reply: `sync_from`), tags for replies, their intent,
+  bookings and stage changes, each reply and booking as a note, and an
+  opportunity in the pipeline you map. Contacts with a tag you name (your
+  clients) join the never-email list. The token and Location ID live in
+  `.env`, and everything the sync remembers is kept per sub-account, so a
+  test sub-account can be tried first. `sellbird highlevel [status|test|pipelines|sync]`.
+  See `docs/highlevel.md`.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
