@@ -32,6 +32,10 @@ Every signal shows what it is in plain language, **what it costs**, and how many
 | **People** | `CONTACT_FOUND`, `DECISION_MAKER_TITLE`, `LIKELY_OWNER`, `REGISTRY_VERIFIED` | Who decides, and whether they own the place. |
 | **Contact** | `EMAIL_PATTERN`, `EMAIL_STATUS`, `CONTACT_FORM_URL` | Whether you can actually reach them. |
 
+### A store check score
+
+Selling to local businesses? `writer.scorecard: true` turns what is already observed about each business into a score out of 100 and its worst problems, and the Writer may open with it ("scored 34/100 on our check"). The checks and their points: Google listing claimed (15), in the map pack (20; half marks for 4-10), search rank (15; half marks for 4-10), review count (15; half at 25-99, full at 100+), rating (10; half at 4.2-4.5, full at 4.6+), has a website (15), structured data (5), site updated in the last 180 days (5), readable by AI crawlers (5). Only checks with a current observation count, so the score is the share of known points earned. It needs at least three checks worth 40 points, or there is no score. Each rank finding keeps the phrase and the city-centre point it was measured from. Online booking is left out, since a homepage read misses widgets that load late. The company card on People shows the score and its problems. No extra requests and no model call: confirm the signals it reads first.
+
 ### Then a cohort is a query, not a list
 
 Once signals are confirmed, the dashboard's cohort builder turns them into a target set — pick what a good prospect **must have**, what **disqualifies** them, and a **range** for numeric signals (organic rank 11 to 30), and it counts the matches live:

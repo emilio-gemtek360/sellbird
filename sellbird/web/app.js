@@ -2612,6 +2612,9 @@ function companyInfoCard(company, profile) {
     row('Website', link(website, c.domain || website)) +
     row('Sector', escHtml(c.industry)) +
     row('Area', escHtml(c.location)) +
+    row('Store check', profile && profile.scorecard
+      ? '<b>' + profile.scorecard.score + ' / 100</b>' + (profile.scorecard.problems || []).map(p => '<br>' + escHtml(p)).join('')
+      : '') +
     row('Why selected', escHtml(reg.why_selected || (company.fit_reasons || []).join(' · '))) +
     row('Status', '<b>' + escHtml(reg.status || company.register_status || '') + '</b>' +
       (reg.why_not_contacted || company.register_why ? ': ' + escHtml(reg.why_not_contacted || company.register_why) : '')) +

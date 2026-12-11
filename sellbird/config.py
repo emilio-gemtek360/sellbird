@@ -769,6 +769,13 @@ class WriterConfig(BaseModel):
     # missed), so check a draft's claim against the site before approving it.
     # false = the Writer never sees them.
     site_facts: bool = True
+    # Give the Writer a score out of 100 for the business's online presence
+    # (Google listing, reviews, map and search rank, website basics) and the
+    # problems that lost the most points, so a first email can lead with
+    # "scored 34/100 on our check" (sellbird.scorecard). Built only from
+    # signals already observed; a business with too little known gets none.
+    # Suits selling to local businesses. Off by default.
+    scorecard: bool = False
     # true = write a first email only for a prospect with something concrete to
     # build its one tip on: a finding from site_facts, a startup fact, a signal
     # or the Scout's research notes. Anyone without is marked "no_tip" and not

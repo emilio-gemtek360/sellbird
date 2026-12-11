@@ -1119,7 +1119,13 @@ async def get_company_profile(company_id: str):
         register = next(iter(await build_register(query_db, load_config(), company_id)), {})
     except Exception as e:
         logger.warning(f"Company profile register unavailable: {e}")
-    return {"company": rows[0], "register": register, "observations": observations}
+    from sellbird.scorecard import score
+    latest = {}
+    for o in observations:   # newest first: the first per signal is current
+        latest.setdefault(o["signal_code"], o)
+    card = score(list(latest.values()))
+    return {"company": rows[0], "register": register, "observations": observations,
+            "scorecard": card.as_dict() if card else None}
 
 
 @app.get("/api/companies/{company_id}/contacts")

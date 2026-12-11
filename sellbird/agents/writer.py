@@ -387,6 +387,13 @@ class Writer:
             return []
         return await site_facts(getattr(self, "state", None), company_id)
 
+    async def _scorecard(self, company_id) -> list[str]:
+        """The store-check score and its top problems, when writer.scorecard is on."""
+        if not getattr(getattr(self.config, "writer", None), "scorecard", False):
+            return []
+        from sellbird.scorecard import company_scorecard, writer_lines
+        return writer_lines(await company_scorecard(getattr(self, "state", None), company_id))
+
     async def _has_tip_basis(self, prospect) -> bool:
         """Does the Writer have something concrete to build its one tip on?
 
@@ -396,6 +403,8 @@ class Writer:
         if (prospect.personalization_notes or "").strip():
             return True
         if await self._site_facts(prospect.company_id):
+            return True
+        if await self._scorecard(prospect.company_id):
             return True
         if await self._startup(prospect.company_id):
             return True
@@ -586,6 +595,7 @@ class Writer:
                 facts.append(
                     f"- Signal ({signal.get('type', 'signal')}): {signal.get('detail', '')}"
                 )
+        facts.extend(await self._scorecard(prospect.company_id))
         facts.extend(await self._site_facts(prospect.company_id))
         if prospect.personalization_notes:
             facts.append(f"- Research notes: {prospect.personalization_notes}")

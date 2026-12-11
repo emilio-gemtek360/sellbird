@@ -155,6 +155,8 @@ compliance:
 # writer:
 #   email_rules: "skills/email_rules.md"
 #   sequence_length: 3   # emails per sequence; no upper limit. Follow-ups stop on a reply, a booking or an opt-out.
+#   scorecard: true      # selling to local businesses: lead with a score out of 100 built from
+#                        # their Google listing, reviews, rank and website (sellbird/scorecard.py)
 
 # Texts through your own Twilio account (keys go in .env). Off by default.
 # Only to people with a stored yes, never in quiet hours. See docs/texting.md.

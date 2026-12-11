@@ -15,6 +15,13 @@ minor versions can still change behaviour.
   email can use (results, proof points, customer questions, pricing, voice),
   without customers' names or contact details, and the Writer and reply
   Handler use it once the owner approves it. Adds `pypdf` as a dependency.
+- **A store check score for local businesses.** `writer.scorecard: true`
+  turns signals Sellbird already observed (Google listing claimed, reviews,
+  rating, map and search rank, website basics) into a score out of 100 and
+  the problems that cost the most points, so a first email can lead with
+  "scored 34/100 on our check" instead of offering to look. No extra
+  requests or model calls; unknown checks are left out, and a business with
+  too little known gets no score. The company card on People shows it too.
 
 ### Fixed
 
