@@ -445,3 +445,14 @@ def test_without_the_fields_scope_ids_are_used_as_given_and_keys_explained():
     assert _field_calls(fake)[0]["json"] == {"customFields": [{"id": "AbCdEfGhIjKlMnOpQrSt", "fieldValue": 7}]}
     with pytest.raises(highlevel.HighLevelError, match="locations/customFields.readonly"):
         run(api.set_custom_fields("c_x", {"contact.prospector_score": 7}))
+
+
+def test_a_refusal_carries_highlevels_reason():
+    class Refuses(FakeHighLevel):
+        async def request(self, method, url, json=None, params=None, headers=None):
+            if method == "PUT":
+                return FakeResponse(400, {"message": ["customFields.0.fieldValue must be a date"]})
+            return await super().request(method, url, json=json, params=params, headers=headers)
+    steps = run(highlevel.write_check(_config(score_fields={"score": "contact.prospector_score"}),
+                                      highlevel.HighLevelAPI(TOKEN, LOCATION, Refuses())))
+    assert dict(steps)["fill store check fields"].endswith("answered 400 (customFields.0.fieldValue must be a date)")

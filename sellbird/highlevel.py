@@ -139,6 +139,19 @@ def tag(prefix: str, name: str) -> str:
     return f"{prefix}-{name}" if prefix else name
 
 
+def _reason(response) -> str:
+    """HighLevel's own short explanation of a refusal, if it gave one."""
+    try:
+        body = response.json() or {}
+    except Exception:
+        return ""
+    message = body.get("message") if isinstance(body, dict) else None
+    if isinstance(message, list):
+        message = "; ".join(str(m) for m in message)
+    message = " ".join(str(message or "").split())[:300]
+    return f" ({message})" if message else ""
+
+
 class HighLevelAPI:
     """The handful of HighLevel API v2 calls the sync makes."""
 
@@ -162,8 +175,8 @@ class HighLevelAPI:
             raise HighLevelError("HighLevel refused the token (check it and its scopes)",
                                  response.status_code)
         if not 200 <= response.status_code < 300:
-            raise HighLevelError(f"{method} {path} answered {response.status_code}",
-                                 response.status_code)
+            raise HighLevelError(f"{method} {path} answered {response.status_code}"
+                                 + _reason(response), response.status_code)
         try:
             return response.json() or {}
         except ValueError:
