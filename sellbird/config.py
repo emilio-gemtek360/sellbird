@@ -905,6 +905,58 @@ class WebhookConfig(BaseModel):
     events: list[str] = []
 
 
+class HighLevelConfig(BaseModel):
+    """Keep your HighLevel (GoHighLevel / LeadConnector) sub-account in step
+    with Sellbird (sellbird.highlevel). Off until ``enabled`` is true. The
+    Private Integration token and the Location ID are read from the
+    environment variables named here, never written in this file."""
+    enabled: bool = False
+    token_env: str = "HIGHLEVEL_TOKEN"
+    location_id_env: str = "HIGHLEVEL_LOCATION_ID"
+    # Who goes to HighLevel: "emailed" (once their first email is sent),
+    # "replied" (only once they write back or book) or "all" (everyone found).
+    sync_from: str = "emailed"
+    # Each email Sellbird sends is saved as a note on the HighLevel contact.
+    log_emails: bool = True
+    # Every tag Sellbird adds starts with this, so they are easy to filter.
+    tag_prefix: str = "sellbird"
+    # An opportunity in this pipeline for each synced person. Empty = contacts
+    # and tags only. `sellbird highlevel pipelines` lists the ids.
+    pipeline_id: str = ""
+    # Sellbird stage -> HighLevel pipeline stage id. A stage left out keeps
+    # the opportunity where it is. "won" and "lost" also set its status.
+    stage_ids: dict[str, str] = {}
+    # Contacts in HighLevel with any of these tags are added to Sellbird's
+    # never-email list (your clients, for example). Empty = nothing is read.
+    do_not_email_tags: list[str] = []
+    check_do_not_email_every_hours: int = Field(default=6, ge=1, le=168)
+
+    @field_validator("sync_from")
+    @classmethod
+    def _sync_from(cls, v):
+        v = str(v or "emailed").strip().lower()
+        if v not in ("emailed", "replied", "all"):
+            raise ValueError("highlevel.sync_from must be emailed, replied or all")
+        return v
+
+
+class DashboardConfig(BaseModel):
+    # The name the dashboard shows where it would say "Sellbird": page
+    # titles, labels, who sent a message. Blank keeps "Sellbird". Display
+    # only: commands, files and config keys keep their names.
+    name: str = ""
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _name(cls, v):
+        v = " ".join(str(v or "").split())
+        if len(v) > 40:
+            raise ValueError("dashboard.name is 40 characters at most")
+        if any(c in v for c in "<>&\"'`\\"):
+            raise ValueError("dashboard.name can't contain < > & quotes or backslashes")
+        return v
+
+
 class SellbirdConfig(BaseModel):
     persona: PersonaConfig
     product: ProductConfig
@@ -916,9 +968,11 @@ class SellbirdConfig(BaseModel):
     writer: WriterConfig = WriterConfig()
     handoff: HandoffConfig = HandoffConfig()
     webhooks: list[WebhookConfig] = []
+    highlevel: HighLevelConfig = HighLevelConfig()
     texting: TextingConfig = TextingConfig()
     inbound: InboundConfig = InboundConfig()
     mentions: MentionsConfig = MentionsConfig()
+    dashboard: DashboardConfig = DashboardConfig()
     # The file it was loaded from, so a running Sellbird can re-read the
     # sending mode from that same file (refresh_sending_mode).
     _source_path: str | None = PrivateAttr(default=None)

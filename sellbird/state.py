@@ -2424,6 +2424,19 @@ class StateManager:
             ) as cursor:
                 return (await cursor.fetchone())[0]
 
+    async def emails_sent_since(self, since: str, limit: int = 50) -> list[dict]:
+        """Emails sent to a person after ``since`` (a naive UTC ISO time),
+        oldest first: sequence emails and replies. For tools that mirror
+        what was sent elsewhere (sellbird.highlevel)."""
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                    "SELECT id, prospect_id, to_email, kind, step, subject, body, sent_at FROM outbox "
+                    "WHERE status = 'sent' AND kind IN ('sequence', 'reply') "
+                    "AND prospect_id != '' AND sent_at > ? ORDER BY sent_at, rowid LIMIT ?",
+                    (since or "", limit)) as cursor:
+                return [dict(r) for r in await cursor.fetchall()]
+
     async def count_outbox_sent_today(self, kind: str | None = None,
                                       since: str | None = None,
                                       mailbox_id: str | None = None) -> int:
