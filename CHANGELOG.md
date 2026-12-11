@@ -9,6 +9,19 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Teach Sellbird your own business data.** Owners can give Sellbird files
+  (PDF, Word, text, CSV), links and notes from the dashboard (Your company,
+  Your own business data) or `sellbird learn`. Sellbird drafts the facts an
+  email can use (results, proof points, customer questions, pricing, voice),
+  without customers' names or contact details, and the Writer and reply
+  Handler use it once the owner approves it. Adds `pypdf` as a dependency.
+- **A store check score for local businesses.** `writer.scorecard: true`
+  turns signals Sellbird already observed (Google listing claimed, reviews,
+  rating, map and search rank, website basics) into a score out of 100 and
+  the problems that cost the most points, so a first email can lead with
+  "scored 34/100 on our check" instead of offering to look. No extra
+  requests or model calls; unknown checks are left out, and a business with
+  too little known gets no score. The company card on People shows it too.
 - **Your own name on the dashboard.** `dashboard.name` in the config shows
   that name wherever the dashboard would say "Sellbird" (page titles, labels,
   who sent a message). Display only: commands, files and settings keep their

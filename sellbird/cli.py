@@ -1095,6 +1095,78 @@ def _carry_over_from_harvey():
         print(f"Sellbird (formerly Harvey): {note}", file=sys.stderr)
 
 
+def cmd_learn(args):
+    """Teach Sellbird the owner's own business from files, links and notes."""
+    from pathlib import Path
+
+    from sellbird import business_data as bd
+
+    if args.forget:
+        print("\n  Sellbird no longer uses your business data (a copy is kept as .bak).\n"
+              if bd.forget() else "\n  There was nothing to remove.\n")
+        return
+    if args.show:
+        st = bd.status()
+        print(f"\n  In use ({bd.skill_path()}):\n")
+        print(st["approved"] or "  Nothing yet.")
+        if st["draft"]:
+            print(f"\n  Waiting for you ({bd.draft_path()}):\n\n{st['draft']}")
+        return
+    if args.approve:
+        draft = bd.status()["draft"]
+        if not draft:
+            print("\n  No draft is waiting. Run sellbird learn <files or links> first.\n")
+            sys.exit(1)
+        bd.approve(draft)
+        print(f"\n  Saved to {bd.skill_path()}. Every new email and reply uses it.\n")
+        return
+
+    links = [s for s in args.sources if s.lower().startswith(("http://", "https://"))]
+    paths = [Path(s).expanduser() for s in args.sources if s not in links]
+    missing = [str(p) for p in paths if not p.exists()]
+    if missing:
+        print(f"\n  Not found: {', '.join(missing)}\n")
+        sys.exit(1)
+    found = bd.collect_paths(paths)
+    if not found and not links and not args.notes.strip():
+        print("\n  Give Sellbird something to read: files, a folder, links or --notes.")
+        print(f"  It reads {', '.join(s.lstrip('.') for s in bd.SUPPORTED)} files.\n")
+        sys.exit(1)
+    files = []
+    for f in found[:bd.MAX_FILES]:
+        try:
+            files.append((f.name, f.read_bytes()))
+        except OSError as e:
+            print(f"  Skipped {f}: {e}")
+    if len(found) > bd.MAX_FILES:
+        print(f"  Reading the first {bd.MAX_FILES} of {len(found)} files.")
+    print(f"\n  Reading {len(files)} file(s){f' and {len(links)} link(s)' if links else ''}"
+          f"{' and your notes' if args.notes.strip() else ''}. This can take a minute or two...")
+
+    async def _run():
+        from sellbird.brain import Brain
+        from sellbird.config import load_config
+        from sellbird.state import StateManager
+        state = StateManager()
+        await state.init_db()
+        return await bd.learn(Brain(state, load_config().brain), files, args.notes, links)
+
+    result = asyncio.run(_run())
+    for line in result["skipped"]:
+        print(f"  Skipped {line}")
+    if not result["draft"]:
+        print("\n  Nothing to show: Sellbird couldn't draft anything from these. Try again.\n")
+        sys.exit(1)
+    print("\n" + result["draft"] + "\n")
+    print(f"  Draft saved to {bd.draft_path()}. Nothing uses it yet.")
+    if args.yes or (sys.stdin.isatty() and input("  Use this for every email from now on? [y/N] ").strip().lower() in ("y", "yes")):
+        bd.approve(result["draft"])
+        print(f"  Saved. Every new email and reply uses it ({bd.skill_path()}).\n")
+    else:
+        print("  Edit it there if you like, then: sellbird learn --approve")
+        print("  Or review it on the dashboard: Set up, Your company, Your own business data.\n")
+
+
 def cmd_import(args):
     """Bring a CSV of people in. They land in People; nobody is emailed."""
     from pathlib import Path
@@ -1617,6 +1689,17 @@ def main():
     from sellbird import desktop_cli
     desktop_cli.register_desktop_commands(subparsers)
     desktop_cli.register(subparsers)
+
+    sub = subparsers.add_parser(
+        "learn", help="Teach Sellbird your own business: files, folders, links and notes (you approve it first)")
+    sub.add_argument("sources", nargs="*",
+                     help="Files, folders or web links: case studies, FAQs, price sheets (PDF, Word, text, CSV)")
+    sub.add_argument("--notes", default="", help="Anything else, in your own words")
+    sub.add_argument("--yes", action="store_true", help="Use the draft without asking")
+    sub.add_argument("--show", action="store_true", help="Show what Sellbird uses now, and any draft")
+    sub.add_argument("--approve", action="store_true", help="Use the waiting draft (after editing it, if you like)")
+    sub.add_argument("--forget", action="store_true", help="Stop using your business data")
+    sub.set_defaults(func=cmd_learn)
 
     sub = subparsers.add_parser("import", help="Bring your own list in from a CSV (emails nobody)")
     sub.add_argument("file", help="A CSV with a header row; one column must be email")

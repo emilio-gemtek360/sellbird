@@ -236,7 +236,7 @@ def test_writer_no_longer_reads_the_long_playbooks():
     import inspect
     from sellbird.brain import Brain
     src = inspect.getsource(Brain.load_skills_for_agent)
-    assert '"writer": ["product_knowledge", "competitive_intel"]' in src
+    assert '"writer": ["product_knowledge", "business_data", "competitive_intel"]' in src
 
 
 # ── Email 1 is built around your offer ────────────────────────────────────

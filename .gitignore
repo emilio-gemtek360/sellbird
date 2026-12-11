@@ -21,6 +21,9 @@ linkedin_cookies.json
 
 # Generated during setup/training — contains your product details
 skills/product_knowledge.md
+# The owner's own business data (sellbird learn, dashboard Your company)
+skills/business_data.md
+skills/business_data.md.*
 # Your own email rules (writer.email_rules) — product-specific
 skills/email_rules.md
 

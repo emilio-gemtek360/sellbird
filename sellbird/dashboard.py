@@ -887,9 +887,97 @@ async def get_company():
         await state.init_db()
         raw = await state.get_setting(PROPOSED_KEY)
         proposed = json.loads(raw) if raw else None
-        return company_view(load_config(), PROJECT_ROOT, proposed)
+        view = company_view(load_config(), PROJECT_ROOT, proposed)
     except Exception as e:
         return JSONResponse({"error": f"Couldn't read your config: {e}"}, status_code=500)
+    from sellbird import business_data
+    view["business_data"] = business_data.status()
+    return view
+
+
+# ── Your own business data (sellbird.business_data) ──
+# Yours alone: none of these is on the agent's allowlist (agent_policy).
+
+MAX_BUSINESS_UPLOAD_CHARS = 64 * 1024 * 1024   # base64 of every file in one go
+
+
+@app.post("/api/business-data/learn")
+async def learn_business_data(request: Request):
+    """Read the owner's files, links and notes and draft what Sellbird should
+    know. The draft waits for approval; nothing uses it yet."""
+    import base64
+
+    from sellbird import business_data
+    if int(request.headers.get("content-length") or 0) > MAX_BUSINESS_UPLOAD_CHARS:
+        return JSONResponse({"success": False, "message": "Too much at once. Send fewer or smaller files."},
+                            status_code=413)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    files, skipped = [], []
+    for item in (body.get("files") or [])[:business_data.MAX_FILES + 1]:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "file")[:200]
+        try:
+            files.append((name, base64.b64decode(str(item.get("data") or ""), validate=True)))
+        except ValueError:
+            skipped.append(f"{name}: the upload was damaged, try again")
+    links = body.get("links")
+    links = [str(x) for x in links] if isinstance(links, list) else str(links or "").split()
+    notes = str(body.get("notes") or "")
+    if not files and not notes.strip() and not any(x.strip() for x in links):
+        return JSONResponse({"success": False, "message": "Add a file, a link or some notes first."},
+                            status_code=400)
+    try:
+        brain, _, _ = await _offer_brain()
+        result = await business_data.learn(brain, files, notes, links)
+    except Exception as e:
+        logger.warning(f"Reading business data failed: {e}")
+        return JSONResponse({"success": False, "message": "Sellbird couldn't read these just now. Try again."},
+                            status_code=502)
+    result["skipped"] = skipped + result["skipped"]
+    if not result["draft"]:
+        why = "; ".join(result["skipped"]) or "the model gave nothing back"
+        return JSONResponse({"success": False, "message": f"Nothing to show yet: {why}.", **result},
+                            status_code=422 if result["skipped"] and not result["read"] else 502)
+    return {"success": True, **result,
+            "message": "Read. Check what Sellbird took from them, edit anything, then Use this."}
+
+
+@app.post("/api/business-data/approve")
+async def approve_business_data(request: Request):
+    """Use this text (the draft as the owner edited it) for every email."""
+    from sellbird import business_data
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        text = business_data.approve(str((body or {}).get("text") or ""))
+    except ValueError as e:
+        return JSONResponse({"success": False, "message": f"Not saved: {e}."}, status_code=400)
+    except OSError as e:
+        return JSONResponse({"success": False, "message": f"Couldn't save: {e}"}, status_code=500)
+    return {"success": True, "approved": text,
+            "message": "Saved. Every new email and reply uses it from the next draft."}
+
+
+@app.delete("/api/business-data/draft")
+async def discard_business_data_draft():
+    from sellbird import business_data
+    business_data.discard_draft()
+    return {"success": True, "message": "Draft discarded."}
+
+
+@app.delete("/api/business-data")
+async def forget_business_data():
+    from sellbird import business_data
+    had = business_data.forget()
+    return {"success": True, "message": "Sellbird no longer uses your business data." if had
+            else "There was nothing to remove."}
 
 
 @app.post("/api/company")
@@ -1031,7 +1119,13 @@ async def get_company_profile(company_id: str):
         register = next(iter(await build_register(query_db, load_config(), company_id)), {})
     except Exception as e:
         logger.warning(f"Company profile register unavailable: {e}")
-    return {"company": rows[0], "register": register, "observations": observations}
+    from sellbird.scorecard import score
+    latest = {}
+    for o in observations:   # newest first: the first per signal is current
+        latest.setdefault(o["signal_code"], o)
+    card = score(list(latest.values()))
+    return {"company": rows[0], "register": register, "observations": observations,
+            "scorecard": card.as_dict() if card else None}
 
 
 @app.get("/api/companies/{company_id}/contacts")

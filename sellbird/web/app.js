@@ -2612,6 +2612,9 @@ function companyInfoCard(company, profile) {
     row('Website', link(website, c.domain || website)) +
     row('Sector', escHtml(c.industry)) +
     row('Area', escHtml(c.location)) +
+    row('Store check', profile && profile.scorecard
+      ? '<b>' + profile.scorecard.score + ' / 100</b>' + (profile.scorecard.problems || []).map(p => '<br>' + escHtml(p)).join('')
+      : '') +
     row('Why selected', escHtml(reg.why_selected || (company.fit_reasons || []).join(' · '))) +
     row('Status', '<b>' + escHtml(reg.status || company.register_status || '') + '</b>' +
       (reg.why_not_contacted || company.register_why ? ': ' + escHtml(reg.why_not_contacted || company.register_why) : '')) +
@@ -5948,6 +5951,8 @@ async function loadCompany() {
     </div>
   </section>
 
+  ${businessDataCard(data.business_data || {})}
+
   ${data.knowledge || data.competitors ? `<section class="card company-card" aria-labelledby="co-learned-h">
     <div class="company-card-head"><h3 id="co-learned-h">What Sellbird learned from your site</h3>
       <span class="hint">From training. Retrain with <code>sellbird train &lt;url&gt;</code></span></div>
@@ -5958,6 +5963,105 @@ async function loadCompany() {
   renderOfferIdeas();
   const badge = document.getElementById('nav-company');
   if (badge) badge.textContent = o.proposed ? '1' : '';
+}
+
+// ── Your own business data: files, links and notes → a draft you approve ──
+
+function businessDataCard(bd) {
+  const draft = bd.draft || '', approved = bd.approved || '';
+  const accept = (bd.supported || []).join(',');
+  const review = draft
+    ? `<div class="form-group"><label class="form-label" for="bd-text">What Sellbird took from them <span class="hint">not used until you press Use this. Edit anything first</span></label>
+        <textarea class="form-input" id="bd-text" rows="16">${ce(draft)}</textarea></div>
+      ${(bd.sources || []).length ? `<p class="desc">From: ${(bd.sources || []).map(ce).join(', ')}</p>` : ''}
+      <div class="offer-actions">
+        <button class="btn btn-primary btn-sm" onclick="approveBusinessData()">Use this</button>
+        <button class="btn btn-secondary btn-sm" onclick="discardBusinessData()">Discard</button>
+      </div>`
+    : approved
+      ? `<details class="company-learned"><summary>What Sellbird uses now (click to edit)</summary>
+          <textarea class="form-input" id="bd-text" rows="16">${ce(approved)}</textarea>
+          <div class="offer-actions">
+            <button class="btn btn-primary btn-sm" onclick="approveBusinessData()">Save changes</button>
+            <button class="btn btn-secondary btn-sm" onclick="forgetBusinessData()">Stop using it</button>
+          </div></details>`
+      : '';
+  return `<section class="card company-card" aria-labelledby="co-bd-h" id="co-bd">
+    <div class="company-card-head"><h3 id="co-bd-h">Your own business data</h3>
+      <span class="hint">${approved ? 'In use for every email and reply' : 'Not set yet'}</span></div>
+    <p class="desc">Give Sellbird what your website doesn't say: case studies and results, testimonials,
+      the questions customers ask, price sheets, how you talk. It keeps only the facts an email can use,
+      leaves out your customers' names and contact details, and shows you the result before anything uses it.</p>
+    <div class="form-group"><label class="form-label" for="bd-files">Files <span class="hint">PDF, Word, text, CSV, up to ${bd.max_files || 25} at a time, ${bd.max_file_mb || 15} MB each</span></label>
+      <input class="form-input" id="bd-files" type="file" multiple accept="${ce(accept)}"></div>
+    <div class="form-group"><label class="form-label" for="bd-links">Links <span class="hint">your site, a case study or results page. One per line, up to ${bd.max_links || 10}</span></label>
+      <textarea class="form-input" id="bd-links" rows="2" placeholder="https://example.com/case-studies"></textarea></div>
+    <div class="form-group"><label class="form-label" for="bd-notes">Notes <span class="hint">anything else, in your own words</span></label>
+      <textarea class="form-input" id="bd-notes" rows="3" placeholder="We've done this for 12 years. Customers usually ask..."></textarea></div>
+    <div class="offer-actions"><button class="btn btn-primary btn-sm" id="bd-learn-btn" onclick="learnBusinessData()">${approved ? 'Add to what Sellbird knows' : 'Read these'}</button></div>
+    <div id="bd-status"></div>
+    ${review}
+  </section>`;
+}
+
+function _fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',', 2)[1] || '');
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+}
+
+async function learnBusinessData() {
+  const input = document.getElementById('bd-files');
+  const picked = Array.from((input && input.files) || []);
+  const links = splitLines(document.getElementById('bd-links').value);
+  const notes = document.getElementById('bd-notes').value;
+  if (!picked.length && !links.length && !notes.trim()) { showToast('Add a file, a link or some notes first.', 'error'); return; }
+  const btn = document.getElementById('bd-learn-btn');
+  const status = document.getElementById('bd-status');
+  btn.disabled = true; btn.textContent = 'Reading...';
+  status.innerHTML = '<p class="desc">Sellbird is reading them. This can take a minute or two.</p>';
+  let files;
+  try {
+    files = await Promise.all(picked.map(async f => ({name: f.name, data: await _fileToBase64(f)})));
+  } catch {
+    btn.disabled = false; btn.textContent = 'Read these'; status.innerHTML = '';
+    showToast('Couldn\'t open one of those files.', 'error'); return;
+  }
+  const r = await api('/api/business-data/learn', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                    body: JSON.stringify({files, links, notes})});
+  btn.disabled = false; btn.textContent = 'Read these';
+  const skipped = (r && r.skipped) || [];
+  status.innerHTML = skipped.length
+    ? `<p class="desc">Skipped: ${skipped.map(ce).join('; ')}</p>` : '';
+  if (r && r.success) {
+    showToast(r.message, 'success');
+    await loadCompany();
+    const el = document.getElementById('co-bd');
+    if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'});
+  } else {
+    showToast((r && r.message) || 'Sellbird couldn\'t read these just now. Try again.', 'error');
+  }
+}
+
+async function approveBusinessData() {
+  const text = document.getElementById('bd-text').value;
+  const r = await api('/api/business-data/approve', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                      body: JSON.stringify({text})});
+  if (r && r.success) { showToast(r.message, 'success'); await loadCompany(); }
+  else showToast((r && r.message) || 'Couldn\'t save.', 'error');
+}
+
+async function discardBusinessData() {
+  const r = await api('/api/business-data/draft', {method: 'DELETE'});
+  if (r && r.success) { showToast(r.message, 'success'); await loadCompany(); }
+}
+
+async function forgetBusinessData() {
+  const r = await api('/api/business-data', {method: 'DELETE'});
+  if (r && r.success) { showToast(r.message, 'success'); await loadCompany(); }
 }
 
 function objectionRow(k, v, i) {
