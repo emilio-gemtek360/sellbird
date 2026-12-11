@@ -22,6 +22,20 @@ minor versions can still change behaviour.
   "scored 34/100 on our check" instead of offering to look. No extra
   requests or model calls; unknown checks are left out, and a business with
   too little known gets no score. The company card on People shows it too.
+- **Your own name on the dashboard.** `dashboard.name` in the config shows
+  that name wherever the dashboard would say "Sellbird" (page titles, labels,
+  who sent a message). Display only: commands, files and settings keep their
+  names. Blank keeps "Sellbird".
+- **HighLevel sync.** With `highlevel.enabled`, Sellbird mirrors what it does
+  into one HighLevel sub-account: a contact for each person once they are
+  emailed (or once they reply: `sync_from`), tags for replies, their intent,
+  bookings and stage changes, each email Sellbird sends and each reply and
+  booking as a note, and an
+  opportunity in the pipeline you map. Contacts with a tag you name (your
+  clients) join the never-email list. The token and Location ID live in
+  `.env`, and everything the sync remembers is kept per sub-account, so a
+  test sub-account can be tried first. `sellbird highlevel [status|test|pipelines|sync]`.
+  See `docs/highlevel.md`.
 
 ### Fixed
 

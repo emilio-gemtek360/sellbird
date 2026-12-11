@@ -506,6 +506,20 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             except Exception as e:
                 logger.warning(f"Events: delivery pass failed: {type(e).__name__}")
 
+            # 6c. HighLevel (sellbird.highlevel): mirror contacts, tags, notes
+            # and pipeline stages there. Off unless highlevel.enabled.
+            try:
+                from sellbird import highlevel
+                if highlevel.enabled(config):
+                    hl = await asyncio.wait_for(highlevel.sync(config, state), timeout=180)
+                    if hl["contacts"] or hl["updates"] or hl["do_not_email_added"] or hl["failed"]:
+                        logger.info(f"HighLevel: {hl['contacts']} new contacts, {hl['updates']} updates, "
+                                    f"{hl['do_not_email_added']} added to never-email, {hl['failed']} failed.")
+                    if hl["problem"]:
+                        logger.warning(f"HighLevel: not synced this cycle: {hl['problem']}.")
+            except Exception as e:
+                logger.warning(f"HighLevel: sync pass failed: {type(e).__name__}")
+
             # 7. Extensions' tick steps (sellbird.extensions). Each is
             # isolated: a failing step is logged and never stops the loop.
             await run_tick_steps(config, state)

@@ -1378,6 +1378,88 @@ def cmd_social(args):
     print("  Sellbird posts nothing itself. See docs/social.md.\n")
 
 
+def cmd_highlevel(args):
+    """HighLevel sync: status, the pipelines to map, a check, or one pass now."""
+    import os
+
+    from dotenv import load_dotenv
+
+    from sellbird import highlevel
+    from sellbird.config import load_config
+    from sellbird.paths import PROJECT_ROOT
+    from sellbird.state import StateManager
+
+    load_dotenv(PROJECT_ROOT / ".env")
+    config = load_config()
+    hl = config.highlevel
+
+    async def _run():
+        import httpx
+        state = StateManager()
+        await state.init_db()
+        problem = highlevel.setup_problem(config)
+        if args.highlevel_action == "status":
+            print(f"\n  HighLevel sync: {'on' if hl.enabled else 'off'}"
+                  f" (sync_from: {hl.sync_from}, pipeline: {hl.pipeline_id or 'none'})")
+            print(f"  Sub-account (Location ID): {highlevel.location_of(config) or 'not set'}")
+            print(f"  {'Ready.' if not problem else 'Not ready: ' + problem}")
+            if hl.do_not_email_tags:
+                print(f"  Never email contacts tagged: {', '.join(hl.do_not_email_tags)}")
+            print()
+            return 0
+        if args.highlevel_action in ("test", "pipelines"):
+            # Only the token and Location ID are needed, so this works before
+            # the sync is turned on, to find the pipeline ids to map.
+            missing = [n for n in (hl.token_env, hl.location_id_env) if not os.environ.get(n, "").strip()]
+            if missing:
+                print(f"\n  Set {' and '.join(missing)} in .env first.\n")
+                return 1
+        elif problem:
+            print(f"\n  HighLevel isn't ready: {problem}.\n")
+            return 1
+        async with httpx.AsyncClient(timeout=highlevel.TIMEOUT_SECONDS, follow_redirects=False) as client:
+            api = highlevel._api(config, client)
+            try:
+                if args.highlevel_action == "test" and args.write:
+                    print(f"\n  Writing a made-up test contact ({highlevel.TEST_CONTACT['email']}) "
+                          f"to sub-account {api.location_id}:")
+                    for name, result in await highlevel.write_check(config, api):
+                        print(f"    {name:<20} {result}")
+                    print("\n  Delete the test contact in HighLevel when you've looked at it.\n")
+                    return 0
+                if args.highlevel_action in ("test", "pipelines"):
+                    pipelines = await api.pipelines()
+                    print(f"\n  Connected to sub-account {api.location_id}. "
+                          f"{len(pipelines)} pipeline(s) there.")
+                    if args.highlevel_action == "pipelines":
+                        for p in pipelines:
+                            print(f"\n  {p.get('name', '')}\n    pipeline_id: {p.get('id', '')}")
+                            for st in p.get("stages") or []:
+                                print(f"      {st.get('name', ''):<30} {st.get('id', '')}")
+                    print()
+                    return 0
+                if args.backfill:
+                    n = await highlevel.backfill(config, state, client=client)
+                    print(f"\n  Sent {n} already-emailed people to HighLevel.")
+                report = await highlevel.sync(config, state, client=client)
+                if args.highlevel_action == "sync":
+                    added = await highlevel.pull_do_not_email(config, state, api, force=True)
+                    report["do_not_email_added"] += added
+            except highlevel.HighLevelError as e:
+                print(f"\n  HighLevel: {e}.\n")
+                return 1
+        print(f"\n  {report['contacts']} new contacts, {report['updates']} updates, "
+              f"{report['do_not_email_added']} added to never-email, {report['failed']} failed.")
+        if report["problem"]:
+            print(f"  Stopped early: {report['problem']}.")
+        print()
+        return 0
+
+    code = asyncio.run(_run())
+    if code:
+        sys.exit(code)
+
+
 def cmd_recommended(args):
     """The service Sellbird recommends for each job, with its link."""
     from sellbird import recommended
@@ -1652,6 +1734,15 @@ def main():
 
     sub = subparsers.add_parser("recommended", help="The service Sellbird recommends for each job, with its link")
     sub.set_defaults(func=cmd_recommended)
+
+    sub = subparsers.add_parser("highlevel", help="HighLevel sync: status | test | pipelines | sync [--backfill]")
+    sub.add_argument("highlevel_action", nargs="?", default="status",
+                     choices=["status", "test", "pipelines", "sync"])
+    sub.add_argument("--write", action="store_true",
+                     help="test: also create a made-up test contact, tags, a note and an opportunity")
+    sub.add_argument("--backfill", action="store_true",
+                     help="sync: also send everyone already emailed, not only new ones")
+    sub.set_defaults(func=cmd_highlevel)
 
     sub = subparsers.add_parser("suppressions", help="Addresses and domains Sellbird never emails")
     sub.add_argument("suppression_action", nargs="?", default="list", choices=["list", "add", "remove"])
