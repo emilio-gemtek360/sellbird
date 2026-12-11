@@ -7,6 +7,14 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Fixed
+
+- **HighLevel store check fields stayed empty.** HighLevel answers "ok" to a
+  custom field named by a key it doesn't match and stores nothing. Sellbird
+  now looks up each field's id (token scope `locations/customFields.readonly`,
+  or give the ids in `score_fields`), and `sellbird highlevel test --write`
+  reads the fields back, so an ignored write shows as failed.
+
 ### Added
 
 - **The store check in HighLevel.** `highlevel.score_fields` writes each

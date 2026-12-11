@@ -30,8 +30,14 @@ class FakeResponse:
 class FakeHighLevel:
     """Stands in for httpx against HighLevel: records calls, answers like the API."""
 
-    def __init__(self, tagged=None, fail=None):
+    FIELDS = [{"id": "fldScore0000000000001", "fieldKey": "contact.prospector_score"},
+              {"id": "fldProblems000000002", "fieldKey": "contact.prospector_top_problems"},
+              {"id": "fldChecked0000000003", "fieldKey": "contact.prospector_checked_on"}]
+
+    def __init__(self, tagged=None, fail=None, stores_fields=True):
         self.calls = []
+        self.stores_fields = stores_fields
+        self.stored = {}                    # contact path -> {field id: value}
         self.tagged = tagged or {}          # tag -> [emails]
         self.fail = fail or {}              # path suffix -> status
 
@@ -48,6 +54,16 @@ class FakeHighLevel:
             emails = self.tagged.get(json["filters"][0]["value"], [])
             page = emails[(json["page"] - 1) * json["pageLimit"]: json["page"] * json["pageLimit"]]
             return FakeResponse(200, {"contacts": [{"email": e} for e in page], "total": len(emails)})
+        if path.endswith("/customFields") and method == "GET":
+            return FakeResponse(200, {"customFields": self.FIELDS})
+        if path.startswith("/contacts/c_") and method == "PUT" and self.stores_fields:
+            for f in json.get("customFields", []):
+                if "id" in f:
+                    self.stored.setdefault(path, {})[f["id"]] = f["fieldValue"]
+            return FakeResponse(200, {})
+        if path.startswith("/contacts/c_") and method == "GET":
+            return FakeResponse(200, {"contact": {"customFields": [
+                {"id": k, "value": v} for k, v in self.stored.get(path, {}).items()]}})
         if path == "/opportunities/pipelines":
             return FakeResponse(200, {"pipelines": [{"id": "pl_1", "name": "Sales", "stages": []}]})
         return FakeResponse(201, {})
@@ -371,10 +387,10 @@ def test_the_store_check_fills_the_custom_fields_once(state):
     run(highlevel.sync(config, state, client=fake))
     calls = _field_calls(fake)
     assert len(calls) == 1 and calls[0]["path"] == "/contacts/c_avery"
-    values = {f["key"]: f["fieldValue"] for f in calls[0]["json"]["customFields"]}
-    assert values["contact.prospector_score"] == 25
-    assert "isn't claimed" in values["contact.prospector_top_problems"]
-    assert values["contact.prospector_checked_on"] == highlevel._utcnow().date().isoformat()
+    values = {f["id"]: f["fieldValue"] for f in calls[0]["json"]["customFields"]}
+    assert values["fldScore0000000000001"] == 25
+    assert "isn't claimed" in values["fldProblems000000002"]
+    assert values["fldChecked0000000003"] == highlevel._utcnow().date().isoformat()
 
     fake.calls.clear()                                   # same score: not written again
     run(state.record_booking("p1", starts_at="2026-03-10T15:00:00"))
@@ -401,5 +417,31 @@ def test_the_write_check_fills_the_fields_on_the_test_contact():
     fake = FakeHighLevel()
     steps = run(highlevel.write_check(_config(score_fields={"score": "contact.prospector_score"}),
                                       highlevel.HighLevelAPI(TOKEN, LOCATION, fake)))
-    assert any(name.startswith("fill store check fields") and result == "ok" for name, result in steps)
-    assert _field_calls(fake)[0]["json"] == {"customFields": [{"key": "contact.prospector_score", "fieldValue": 42}]}
+    assert dict(steps)["fill store check fields"] == "ok"
+    assert dict(steps)["read the fields back"] == "ok"
+    assert _field_calls(fake)[0]["json"] == {"customFields": [{"id": "fldScore0000000000001", "fieldValue": 42}]}
+
+
+def test_the_write_check_fails_when_highlevel_ignores_the_fields():
+    fake = FakeHighLevel(stores_fields=False)
+    steps = run(highlevel.write_check(_config(score_fields={"score": "contact.prospector_score"}),
+                                      highlevel.HighLevelAPI(TOKEN, LOCATION, fake)))
+    assert dict(steps)["fill store check fields"] == "ok"
+    assert dict(steps)["read the fields back"].startswith("failed: HighLevel accepted the write")
+
+
+def test_an_unknown_field_key_is_reported():
+    fake = FakeHighLevel()
+    steps = run(highlevel.write_check(_config(score_fields={"score": "contact.no_such_field"}),
+                                      highlevel.HighLevelAPI(TOKEN, LOCATION, fake)))
+    assert "no contact custom field 'contact.no_such_field'" in dict(steps)["fill store check fields"]
+    assert _field_calls(fake) == []
+
+
+def test_without_the_fields_scope_ids_are_used_as_given_and_keys_explained():
+    fake = FakeHighLevel(fail={"/customFields": 403})
+    api = highlevel.HighLevelAPI(TOKEN, LOCATION, fake)
+    run(api.set_custom_fields("c_x", {"AbCdEfGhIjKlMnOpQrSt": 7}))
+    assert _field_calls(fake)[0]["json"] == {"customFields": [{"id": "AbCdEfGhIjKlMnOpQrSt", "fieldValue": 7}]}
+    with pytest.raises(highlevel.HighLevelError, match="locations/customFields.readonly"):
+        run(api.set_custom_fields("c_x", {"contact.prospector_score": 7}))
