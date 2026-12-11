@@ -341,3 +341,65 @@ def test_a_search_miss_reports_what_highlevel_answered_without_contact_details(s
     result = dict(steps)["search by tag"]
     assert "eq/v3: 1 back" in result and "contains/2021-07-28" in result
     assert "someone-else@example.com" not in result
+
+
+# ── Store check fields ──
+
+def _scored_company(state, pid="p1"):
+    from sellbird.models.company import Company
+    from sellbird.signals import seed_signal_catalog
+    run(seed_signal_catalog(state))
+    cid = run(state.add_company(Company(name="Acme Jewelers", domain="acme.example")))
+    for code, num in (("UNCLAIMED_LISTING", 1), ("REVIEW_COUNT", 19), ("REVIEW_RATING", 4.8)):
+        run(state.add_observation(company_id=cid, signal_code=code, collector="discover", value_num=num))
+    run(state.add_prospect(Prospect(id=pid, first_name="Avery", last_name="Example", email="avery@example.com",
+                                    company="Acme Jewelers", company_id=cid, source="company_website")))
+    return cid
+
+
+def _field_calls(fake):
+    return [c for c in fake.calls if c["method"] == "PUT" and c["path"].startswith("/contacts/")]
+
+
+def test_the_store_check_fills_the_custom_fields_once(state):
+    config = _config(score_fields={"score": "prospector_score", "problems": "contact.prospector_top_problems",
+                                   "checked": "contact.prospector_checked_on"})
+    fake = FakeHighLevel()
+    _scored_company(state)
+    _prime(config, state, fake)
+    _send_first_email(state)
+    run(highlevel.sync(config, state, client=fake))
+    calls = _field_calls(fake)
+    assert len(calls) == 1 and calls[0]["path"] == "/contacts/c_avery"
+    values = {f["key"]: f["fieldValue"] for f in calls[0]["json"]["customFields"]}
+    assert values["contact.prospector_score"] == 25
+    assert "isn't claimed" in values["contact.prospector_top_problems"]
+    assert values["contact.prospector_checked_on"] == highlevel._utcnow().date().isoformat()
+
+    fake.calls.clear()                                   # same score: not written again
+    run(state.record_booking("p1", starts_at="2026-03-10T15:00:00"))
+    run(highlevel.sync(config, state, client=fake))
+    assert _field_calls(fake) == []
+
+
+def test_no_score_fields_no_writes(state):
+    config, fake = _config(), FakeHighLevel()
+    _scored_company(state)
+    _prime(config, state, fake)
+    _send_first_email(state)
+    run(highlevel.sync(config, state, client=fake))
+    assert _field_calls(fake) == []
+
+
+def test_score_fields_are_checked():
+    with pytest.raises(ValueError):
+        HighLevelConfig(score_fields={"grade": "contact.x"})
+    assert HighLevelConfig(score_fields={"score": " ", "checked": "contact.d"}).score_fields == {"checked": "contact.d"}
+
+
+def test_the_write_check_fills_the_fields_on_the_test_contact():
+    fake = FakeHighLevel()
+    steps = run(highlevel.write_check(_config(score_fields={"score": "contact.prospector_score"}),
+                                      highlevel.HighLevelAPI(TOKEN, LOCATION, fake)))
+    assert any(name.startswith("fill store check fields") and result == "ok" for name, result in steps)
+    assert _field_calls(fake)[0]["json"] == {"customFields": [{"key": "contact.prospector_score", "fieldValue": 42}]}

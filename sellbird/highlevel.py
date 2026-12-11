@@ -12,7 +12,10 @@ turned on, Sellbird mirrors what it does there, so leads live in one place:
 - each **email Sellbird sends** (first email, follow-ups, answers) and each
   **reply** saved as a note on the contact, and each booking too;
 - an **opportunity** in the pipeline you choose, moved to the HighLevel stage
-  you map each Sellbird stage to, and marked won or lost with it.
+  you map each Sellbird stage to, and marked won or lost with it;
+- with ``score_fields``, the person's **store check** (sellbird.scorecard):
+  the score, its top problems and the date, in contact custom fields, written
+  again only when they change.
 
 And one thing comes back: contacts carrying a tag you name in
 ``do_not_email_tags`` (your clients, say) are added to Sellbird's never-email
@@ -72,6 +75,7 @@ ENGAGED_STAGES = ("talking", "meeting_booked", "proposal", "won")
 STATUS_FOR_STAGE = {"won": "won", "lost": "lost"}
 
 _SETTING_CONTACT = "contact:"
+_SETTING_SCORE = "score:"
 _SETTING_SENT_CURSOR = "sent_cursor"
 _SETTING_DNE_CHECKED = "dne_checked_at"
 
@@ -184,6 +188,10 @@ class HighLevelAPI:
     async def add_note(self, contact_id: str, text: str) -> None:
         await self._call("POST", f"/contacts/{contact_id}/notes", json={"body": text[:5000]})
 
+    async def set_custom_fields(self, contact_id: str, fields: list[dict]) -> None:
+        if fields:
+            await self._call("PUT", f"/contacts/{contact_id}", json={"customFields": fields})
+
     async def upsert_opportunity(self, contact_id: str, pipeline_id: str, name: str, *,
                                  stage_id: str = "", status: str = "open") -> None:
         body = {"locationId": self.location_id, "pipelineId": pipeline_id,
@@ -280,6 +288,7 @@ async def push(config, state, api: HighLevelAPI, prospect_id: str, *, tags=(), n
                        + [tag(hl.tag_prefix, t) for t in tags])
     if note:
         await api.add_note(contact_id, note)
+    await push_scorecard(config, state, api, prospect_id, contact_id)
     if hl.pipeline_id:
         if not stage:
             stage = (await state.person_for_event(prospect_id)).get("stage") or "new"
@@ -289,6 +298,37 @@ async def push(config, state, api: HighLevelAPI, prospect_id: str, *, tags=(), n
         await api.upsert_opportunity(contact_id, hl.pipeline_id, name,
                                      stage_id=(hl.stage_ids or {}).get(stage, ""),
                                      status=STATUS_FOR_STAGE.get(stage, "open"))
+    return True
+
+
+def _field_key(key: str) -> str:
+    """HighLevel names a contact field's key "contact.<name>"; accept either."""
+    key = key.strip()
+    return key if "." in key else f"contact.{key}"
+
+
+async def push_scorecard(config, state, api: HighLevelAPI, prospect_id: str, contact_id: str) -> bool:
+    """Write the person's store check into the custom fields named in
+    ``score_fields``. True when something was written; nothing is written
+    when the score and problems are as last written, or there is no score."""
+    fields = settings_of(config).score_fields or {}
+    if not fields or not contact_id:
+        return False
+    from sellbird.scorecard import company_scorecard
+    prospect = await state.get_prospect(prospect_id)
+    card = await company_scorecard(state, getattr(prospect, "company_id", "") or "")
+    if card is None:
+        return False
+    problems = "\n".join(f"- {p}" for p in card.top())
+    fingerprint = f"{card.score}\n{problems}"
+    key = _key(api, _SETTING_SCORE + prospect_id)
+    if await state.get_setting(key) == fingerprint:
+        return False
+    values = {"score": card.score, "problems": problems or "None found",
+              "checked": _utcnow().date().isoformat()}
+    await api.set_custom_fields(contact_id, [{"key": _field_key(fields[name]), "fieldValue": values[name]}
+                                             for name in ("score", "problems", "checked") if name in fields])
+    await state.set_setting(key, fingerprint)
     return True
 
 
@@ -449,6 +489,13 @@ async def write_check(config, api: HighLevelAPI) -> list[tuple[str, str]]:
     _, ok = await step("add tags", api.add_tags(contact_id, [hl.tag_prefix.strip() or "sellbird", test_tag]))
     if ok:
         await step("add note", api.add_note(contact_id, "Test note from `sellbird highlevel test --write`."))
+    fields = hl.score_fields or {}
+    if fields:
+        sample = {"score": 42, "problems": "- Test problem from `sellbird highlevel test --write`",
+                  "checked": _utcnow().date().isoformat()}
+        await step("fill store check fields (check them on the test contact)", api.set_custom_fields(
+            contact_id, [{"key": _field_key(fields[n]), "fieldValue": sample[n]}
+                         for n in ("score", "problems", "checked") if n in fields]))
     if hl.pipeline_id:
         name = "Sellbird test contact - Sellbird Test"
         stages = hl.stage_ids or {}

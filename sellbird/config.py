@@ -937,6 +937,21 @@ class HighLevelConfig(BaseModel):
     # never-email list (your clients, for example). Empty = nothing is read.
     do_not_email_tags: list[str] = []
     check_do_not_email_every_hours: int = Field(default=6, ge=1, le=168)
+    # Write each person's store check (sellbird.scorecard) into HighLevel
+    # contact custom fields: score -> a number field, problems -> a
+    # multi-line text field, checked -> a date field. Each value is the
+    # field's key as HighLevel shows it (Settings > Custom Fields, e.g.
+    # "contact.prospector_score"). Any left blank is skipped; all blank = off.
+    score_fields: dict[str, str] = {}
+
+    @field_validator("score_fields")
+    @classmethod
+    def _score_fields(cls, v):
+        v = {str(k).strip().lower(): str(x or "").strip() for k, x in (v or {}).items()}
+        unknown = sorted(set(v) - {"score", "problems", "checked"})
+        if unknown:
+            raise ValueError(f"highlevel.score_fields takes score, problems and checked, not {', '.join(unknown)}")
+        return {k: x for k, x in v.items() if x}
 
     @field_validator("sync_from")
     @classmethod

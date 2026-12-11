@@ -9,6 +9,10 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **The store check in HighLevel.** `highlevel.score_fields` writes each
+  synced person's store check score, top problems and the date into contact
+  custom fields, and again only when they change. `sellbird highlevel test
+  --write` fills them on the test contact.
 - **Teach Sellbird your own business data.** Owners can give Sellbird files
   (PDF, Word, text, CSV), links and notes from the dashboard (Your company,
   Your own business data) or `sellbird learn`. Sellbird drafts the facts an

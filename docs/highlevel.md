@@ -111,8 +111,19 @@ lands in the real one.
 | `stage_ids` | empty | Sellbird stage (`new`, `talking`, `meeting_booked`, `proposal`, `won`, `lost`) to HighLevel stage id. A stage left out leaves the opportunity where it is. `won` and `lost` also set the opportunity's status |
 | `do_not_email_tags` | empty | Contacts with any of these tags are never emailed |
 | `check_do_not_email_every_hours` | `6` | How often those tags are read |
+| `score_fields` | empty | Writes each person's store check (`writer.scorecard`, see `docs/signals-and-pipeline.md`) into contact custom fields: `score` (a number field), `problems` (multi-line text, one problem per line) and `checked` (a date field). Each value is the field's key as HighLevel shows it under Settings, Custom Fields, for example `contact.prospector_score`. The fields are written when the person is synced, and again only when the score or problems change. `sellbird highlevel test --write` fills them on the test contact, so you can check them there |
 | `token_env` | `HIGHLEVEL_TOKEN` | The `.env` variable holding the token |
 | `location_id_env` | `HIGHLEVEL_LOCATION_ID` | The `.env` variable holding the Location ID |
+
+Store check fields, after you create the three custom fields in HighLevel:
+
+```yaml
+highlevel:
+  score_fields:
+    score: contact.prospector_score
+    problems: contact.prospector_top_problems
+    checked: contact.prospector_checked_on
+```
 
 ## Why emails don't go out through HighLevel
 
