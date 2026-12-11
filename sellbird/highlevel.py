@@ -188,9 +188,57 @@ class HighLevelAPI:
     async def add_note(self, contact_id: str, text: str) -> None:
         await self._call("POST", f"/contacts/{contact_id}/notes", json={"body": text[:5000]})
 
-    async def set_custom_fields(self, contact_id: str, fields: list[dict]) -> None:
-        if fields:
-            await self._call("PUT", f"/contacts/{contact_id}", json={"customFields": fields})
+    async def field_ids(self) -> dict[str, str] | None:
+        """The sub-account's contact custom fields, keyed by both their key
+        ("contact.<name>") and their id, each giving the id. None when the
+        token may not read them (it needs locations/customFields.readonly)."""
+        if getattr(self, "_field_ids", None) is None:
+            try:
+                answer = await self._call("GET", f"/locations/{self.location_id}/customFields",
+                                          params={"model": "contact"})
+            except HighLevelError as e:
+                if e.status in (401, 403):
+                    return None
+                raise
+            ids: dict[str, str] = {}
+            for field in answer.get("customFields") or []:
+                if field.get("id"):
+                    ids[field["id"]] = field["id"]
+                    if field.get("fieldKey"):
+                        ids[_field_key(field["fieldKey"])] = field["id"]
+            self._field_ids = ids
+        return self._field_ids
+
+    async def set_custom_fields(self, contact_id: str, values: dict[str, object]) -> None:
+        """Write contact custom fields named by key ("contact.<name>" or
+        "<name>") or by id. HighLevel answers 200 to a field named by a key it
+        doesn't match and stores nothing, so fields are sent by id: looked up
+        once from the sub-account, or taken as given when that isn't allowed."""
+        if not values:
+            return
+        ids = await self.field_ids()
+        items = []
+        for ref, value in values.items():
+            ref = str(ref).strip()
+            if ids is not None:
+                field_id = ids.get(ref) or ids.get(_field_key(ref))
+                if not field_id:
+                    raise HighLevelError(f"this sub-account has no contact custom field {ref!r} "
+                                         "(check its key under Settings, Custom Fields)")
+                items.append({"id": field_id, "fieldValue": value})
+            elif _FIELD_ID.match(ref):
+                items.append({"id": ref, "fieldValue": value})
+            else:
+                raise HighLevelError("the token can't look up custom field ids: add the scope "
+                                     "locations/customFields.readonly to the Private Integration, "
+                                     "or put each field's id in highlevel.score_fields")
+        await self._call("PUT", f"/contacts/{contact_id}", json={"customFields": items})
+
+    async def custom_field_values(self, contact_id: str) -> dict[str, object]:
+        """A contact's custom field values by field id."""
+        answer = await self._call("GET", f"/contacts/{contact_id}")
+        fields = (answer.get("contact") or answer).get("customFields") or []
+        return {f.get("id"): f.get("value", f.get("fieldValue")) for f in fields if f.get("id")}
 
     async def upsert_opportunity(self, contact_id: str, pipeline_id: str, name: str, *,
                                  stage_id: str = "", status: str = "open") -> None:
@@ -301,6 +349,9 @@ async def push(config, state, api: HighLevelAPI, prospect_id: str, *, tags=(), n
     return True
 
 
+_FIELD_ID = re.compile(r"^[A-Za-z0-9]{15,40}$")
+
+
 def _field_key(key: str) -> str:
     """HighLevel names a contact field's key "contact.<name>"; accept either."""
     key = key.strip()
@@ -326,8 +377,8 @@ async def push_scorecard(config, state, api: HighLevelAPI, prospect_id: str, con
         return False
     values = {"score": card.score, "problems": problems or "None found",
               "checked": _utcnow().date().isoformat()}
-    await api.set_custom_fields(contact_id, [{"key": _field_key(fields[name]), "fieldValue": values[name]}
-                                             for name in ("score", "problems", "checked") if name in fields])
+    await api.set_custom_fields(contact_id, {fields[name]: values[name]
+                                             for name in ("score", "problems", "checked") if name in fields})
     await state.set_setting(key, fingerprint)
     return True
 
@@ -465,6 +516,25 @@ TEST_CONTACT = {"email": "sellbird-test@example.com", "first_name": "Sellbird", 
                 "company": "Sellbird test contact"}
 
 
+async def _fields_saved(api: HighLevelAPI, contact_id: str, fields: dict, sample: dict) -> None:
+    """Raise unless the test contact now holds the sample score and problem
+    (the date is left out: HighLevel stores it in its own format)."""
+    stored = {str(v).strip() for v in (await api.custom_field_values(contact_id)).values()}
+    missing = [n for n in ("score", "problems") if n in fields
+               and str(sample[n]).strip() not in stored
+               and not (n == "score" and any(_same_number(v, sample[n]) for v in stored))]
+    if missing:
+        raise HighLevelError("HighLevel accepted the write but the contact doesn't show "
+                             + " or ".join(missing) + " (check the field keys and types)")
+
+
+def _same_number(text: str, number) -> bool:
+    try:
+        return float(text) == float(number)
+    except (TypeError, ValueError):
+        return False
+
+
 async def write_check(config, api: HighLevelAPI) -> list[tuple[str, str]]:
     """Make each kind of change the sync makes, on one made-up contact
     (sellbird-test@example.com), so a test sub-account shows what to expect.
@@ -493,9 +563,10 @@ async def write_check(config, api: HighLevelAPI) -> list[tuple[str, str]]:
     if fields:
         sample = {"score": 42, "problems": "- Test problem from `sellbird highlevel test --write`",
                   "checked": _utcnow().date().isoformat()}
-        await step("fill store check fields (check them on the test contact)", api.set_custom_fields(
-            contact_id, [{"key": _field_key(fields[n]), "fieldValue": sample[n]}
-                         for n in ("score", "problems", "checked") if n in fields]))
+        _, ok = await step("fill store check fields", api.set_custom_fields(
+            contact_id, {fields[n]: sample[n] for n in ("score", "problems", "checked") if n in fields}))
+        if ok:
+            _, ok = await step("read the fields back", _fields_saved(api, contact_id, fields, sample))
     if hl.pipeline_id:
         name = "Sellbird test contact - Sellbird Test"
         stages = hl.stage_ids or {}

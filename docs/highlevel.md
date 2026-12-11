@@ -34,7 +34,8 @@ lands in the real one.
    Private Integrations → Create new integration. If you don't see it, turn
    it on under Labs. Give it these scopes and nothing else:
    `contacts.readonly`, `contacts.write`, `opportunities.readonly`,
-   `opportunities.write`. HighLevel shows the token once: copy it.
+   `opportunities.write`, plus `locations/customFields.readonly` if you use
+   `score_fields` (below). HighLevel shows the token once: copy it.
 3. **Find its Location ID**: Settings → Business Profile.
 4. **Put both in `.env`**, typed by you (never pasted into a chat):
 
@@ -111,7 +112,7 @@ lands in the real one.
 | `stage_ids` | empty | Sellbird stage (`new`, `talking`, `meeting_booked`, `proposal`, `won`, `lost`) to HighLevel stage id. A stage left out leaves the opportunity where it is. `won` and `lost` also set the opportunity's status |
 | `do_not_email_tags` | empty | Contacts with any of these tags are never emailed |
 | `check_do_not_email_every_hours` | `6` | How often those tags are read |
-| `score_fields` | empty | Writes each person's store check (`writer.scorecard`, see `docs/signals-and-pipeline.md`) into contact custom fields: `score` (a number field), `problems` (multi-line text, one problem per line) and `checked` (a date field). Each value is the field's key as HighLevel shows it under Settings, Custom Fields, for example `contact.prospector_score`. The fields are written when the person is synced, and again only when the score or problems change. `sellbird highlevel test --write` fills them on the test contact, so you can check them there |
+| `score_fields` | empty | Writes each person's store check (`writer.scorecard`, see `docs/signals-and-pipeline.md`) into contact custom fields: `score` (a number field), `problems` (multi-line text, one problem per line) and `checked` (a date field). Each value is the field's key as HighLevel shows it under Settings, Custom Fields, for example `contact.prospector_score`, or the field's id. HighLevel answers "ok" to a field named by a key it doesn't match and stores nothing, so Sellbird looks up each field's id, which needs the token scope `locations/customFields.readonly` (without it, give the ids instead of the keys). The fields are written when the person is synced, and again only when the score or problems change. `sellbird highlevel test --write` fills them on the test contact and reads them back, so a write HighLevel ignored shows as failed |
 | `token_env` | `HIGHLEVEL_TOKEN` | The `.env` variable holding the token |
 | `location_id_env` | `HIGHLEVEL_LOCATION_ID` | The `.env` variable holding the Location ID |
 
