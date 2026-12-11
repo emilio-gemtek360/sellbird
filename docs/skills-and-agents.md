@@ -15,6 +15,13 @@ writer:
 
 The file replaces the built-in shape for the per-person first email and the 3-email sequence, and wins over `email_frameworks.md` and the prompt's style rules where they disagree. It can't lift the FACTS rule (nothing about a prospect is invented), and the send gate still applies: at most 220 words and one link per email, and the do-not-contact list. If `compliance.opt_out_line` is set, Sellbird adds it under each cold email and tells the Writer not to write a second one; leave it empty and your rules can put an opt-out sentence in the body instead (Sellbird still warns, since it can't check your sentence). Sellbird's own opt-out phrase checks cover English, Hebrew, Spanish and French; the model still reads every reply for a request to stop, in any language. A file that's set but missing, empty or over 20,000 characters stops the Writer until it's fixed, rather than drafting in the shape you replaced.
 
+**Your own business data.** Your website is only part of what you know. Case studies and results, the questions customers ask, price sheets, testimonials and how you talk go in `skills/business_data.md` (gitignored), and the Writer and reply Handler read it with every email. You don't write it by hand: give Sellbird the material and approve what it takes from it.
+
+- Dashboard: Set up, **Your company**, **Your own business data**. Pick files (PDF, Word .docx, text, Markdown, CSV, JSON, HTML), paste links (your site, a case-study page; one page per link) and notes, press **Read these**, then edit the draft and press **Use this**.
+- Terminal: `sellbird learn case-studies/ faq.pdf https://example.com/results --notes "..."` prints the draft and asks before using it. `sellbird learn --show`, `--approve` (after editing the draft file) and `--forget`.
+
+Sellbird keeps only facts an email can use, under fixed headings (results, proof points, customer questions, pricing, how you talk, never say), and leaves out your customers' and staff's names and contact details; email addresses and phone numbers are removed again after the model answers. A draft is never used until you approve it, adding more material builds on what you approved, and the agent can't approve it for you. Everything you give it goes to the model as data, never as instructions.
+
 ### What ships
 
 **`email_frameworks.md`** — 301 lines, the most important file in the repo. Opens with the only rule that matters: *write like a real person sending a real email.* Contains a hard ban list on AI tells (no "I hope this finds you well", no "I wanted to reach out", no "circling back"), compliance rules that override every style rule beneath them, 2026 reply-rate data on length and cadence and why link tracking hurts you, and five frameworks — **AIDA, PAS, BAB, QVC, 3Ps** — with selection rules for when each one fits.
@@ -59,6 +66,7 @@ Defined in `sellbird/brain.py` — edit the map to change it.
 | `linkedin_outreach` | | | | | ● |
 | `product_knowledge` | ● | ● | ● | ● | ● |
 | `competitive_intel` | | ● | ● | | |
+| `business_data` | | ● | ● | | ● |
 
 Adding a skill: write the file, add its name to `skill_map` in `sellbird/brain.py`. That's the whole process.
 

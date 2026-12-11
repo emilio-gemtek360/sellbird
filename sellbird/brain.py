@@ -80,6 +80,10 @@ class BrainUnavailable(Exception):
     a caller must leave its input untouched for a later retry."""
 
 
+# Skills that only exist once the owner makes them: missing is normal.
+OPTIONAL_SKILLS = frozenset({"business_data"})
+
+
 def _read_knowledge(folder: str, name: str) -> str:
     """``<home>/<folder>/<name>.md``, or the shipped copy when the home has
     none (a home with no prompts folder, such as a hosted workspace, still
@@ -744,7 +748,8 @@ class Brain:
         try:
             return _read_knowledge("skills", skill_name)
         except FileNotFoundError:
-            logger.warning(f"Skill file not found: {skill_name}.md")
+            if skill_name not in OPTIONAL_SKILLS:
+                logger.warning(f"Skill file not found: {skill_name}.md")
             return ""
         except OSError as e:
             logger.error(f"Could not read skill file {skill_name}.md: {e}")
@@ -763,10 +768,13 @@ class Brain:
             # The writer gets a short prompt (prompts/writer.md) and only the part of
             # signal_playbook that fits each prospect (Writer._signal_guide): long
             # playbooks bury the few rules that matter for a 40-word email.
-            "writer": ["product_knowledge", "competitive_intel"],
-            "handler": ["objection_handling", "sales_methodology", "offer_strategy", "product_knowledge", "competitive_intel"],
+            # business_data is the owner's own material (sellbird.business_data),
+            # used only once they approve it.
+            "writer": ["product_knowledge", "business_data", "competitive_intel"],
+            "handler": ["objection_handling", "sales_methodology", "offer_strategy", "product_knowledge",
+                        "business_data", "competitive_intel"],
             "sender": ["email_frameworks", "product_knowledge"],
-            "linkedin": ["linkedin_outreach", "prospecting_tactics", "product_knowledge"],
+            "linkedin": ["linkedin_outreach", "prospecting_tactics", "product_knowledge", "business_data"],
         }
 
         skill_names = skill_map.get(agent_name, [])

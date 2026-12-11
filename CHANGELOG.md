@@ -7,6 +7,15 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Teach Sellbird your own business data.** Owners can give Sellbird files
+  (PDF, Word, text, CSV), links and notes from the dashboard (Your company,
+  Your own business data) or `sellbird learn`. Sellbird drafts the facts an
+  email can use (results, proof points, customer questions, pricing, voice),
+  without customers' names or contact details, and the Writer and reply
+  Handler use it once the owner approves it. Adds `pypdf` as a dependency.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
