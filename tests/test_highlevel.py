@@ -390,7 +390,7 @@ def test_the_store_check_fills_the_custom_fields_once(state):
     values = {f["id"]: f["fieldValue"] for f in calls[0]["json"]["customFields"]}
     assert values["fldScore0000000000001"] == 25
     assert "isn't claimed" in values["fldProblems000000002"]
-    assert values["fldChecked0000000003"] == highlevel._utcnow().date().isoformat()
+    assert values["fldChecked0000000003"] == highlevel._utcnow().date().isoformat()   # first format tried
 
     fake.calls.clear()                                   # same score: not written again
     run(state.record_booking("p1", starts_at="2026-03-10T15:00:00"))
@@ -456,3 +456,23 @@ def test_a_refusal_carries_highlevels_reason():
     steps = run(highlevel.write_check(_config(score_fields={"score": "contact.prospector_score"}),
                                       highlevel.HighLevelAPI(TOKEN, LOCATION, Refuses())))
     assert dict(steps)["fill store check fields"].endswith("answered 400 (customFields.0.fieldValue must be a date)")
+
+
+def test_a_refused_date_is_retried_in_the_next_format():
+    class DateTimeField(FakeHighLevel):
+        async def request(self, method, url, json=None, params=None, headers=None):
+            if method == "PUT" and any(isinstance(f["fieldValue"], str) and len(f["fieldValue"]) == 10
+                                       for f in json["customFields"]):
+                self.calls.append({"method": method, "path": url, "json": json})
+                return FakeResponse(400, {"message": "invalid date"})
+            return await super().request(method, url, json=json, params=params, headers=headers)
+    fake = DateTimeField()
+    api = highlevel.HighLevelAPI(TOKEN, LOCATION, fake)
+    from datetime import date
+    run(api.set_custom_fields("c_x", {"contact.prospector_score": 7, "contact.prospector_checked_on": date(2026, 12, 11)}))
+    sent = [c["json"]["customFields"] for c in fake.calls if c["method"] == "PUT"]
+    assert len(sent) == 2 and sent[1][1]["fieldValue"] == "2026-12-11T00:00:00.000Z"
+    run(api.set_custom_fields("c_x", {"contact.prospector_checked_on": date(2026, 12, 12)}))
+    last = [c["json"]["customFields"] for c in fake.calls if c["method"] == "PUT"][-1]
+    assert last[0]["fieldValue"] == "2026-12-12T00:00:00.000Z" and len(sent) + 1 == len(
+        [c for c in fake.calls if c["method"] == "PUT"])
