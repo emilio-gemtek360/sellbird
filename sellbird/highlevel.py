@@ -385,15 +385,21 @@ def _date_iso(d: date) -> str:
     return d.isoformat()
 
 
-def _date_midnight(d: date) -> str:
-    return datetime(d.year, d.month, d.day, tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+def _noon_utc(d: date) -> datetime:
+    """Noon UTC, so a "Date & time" field shows the same day from Hawaii to
+    Asia (midnight UTC shows as the evening before across the Americas)."""
+    return datetime(d.year, d.month, d.day, 12, tzinfo=timezone.utc)
+
+
+def _date_and_time(d: date) -> str:
+    return _noon_utc(d).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def _date_epoch_ms(d: date) -> int:
-    return int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp() * 1000)
+    return int(_noon_utc(d).timestamp() * 1000)
 
 
-_DATE_FORMATS = (_date_iso, _date_midnight, _date_epoch_ms)
+_DATE_FORMATS = (_date_iso, _date_and_time, _date_epoch_ms)
 
 _FIELD_ID = re.compile(r"^[A-Za-z0-9]{15,40}$")
 
