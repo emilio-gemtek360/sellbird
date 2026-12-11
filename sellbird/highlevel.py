@@ -45,7 +45,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from sellbird import events as events_mod
 
@@ -139,6 +139,19 @@ def tag(prefix: str, name: str) -> str:
     return f"{prefix}-{name}" if prefix else name
 
 
+def _reason(response) -> str:
+    """HighLevel's own short explanation of a refusal, if it gave one."""
+    try:
+        body = response.json() or {}
+    except Exception:
+        return ""
+    message = body.get("message") if isinstance(body, dict) else None
+    if isinstance(message, list):
+        message = "; ".join(str(m) for m in message)
+    message = " ".join(str(message or "").split())[:300]
+    return f" ({message})" if message else ""
+
+
 class HighLevelAPI:
     """The handful of HighLevel API v2 calls the sync makes."""
 
@@ -162,8 +175,8 @@ class HighLevelAPI:
             raise HighLevelError("HighLevel refused the token (check it and its scopes)",
                                  response.status_code)
         if not 200 <= response.status_code < 300:
-            raise HighLevelError(f"{method} {path} answered {response.status_code}",
-                                 response.status_code)
+            raise HighLevelError(f"{method} {path} answered {response.status_code}"
+                                 + _reason(response), response.status_code)
         try:
             return response.json() or {}
         except ValueError:
@@ -232,7 +245,26 @@ class HighLevelAPI:
                 raise HighLevelError("the token can't look up custom field ids: add the scope "
                                      "locations/customFields.readonly to the Private Integration, "
                                      "or put each field's id in highlevel.score_fields")
-        await self._call("PUT", f"/contacts/{contact_id}", json={"customFields": items})
+        # A date goes in the first format HighLevel takes: date fields and
+        # "Date & time" fields accept different ones, and refuse the other
+        # with a 400. The format that worked is kept for later writes.
+        formats = list(_DATE_FORMATS)
+        if getattr(self, "_date_format", None) in formats:
+            formats.remove(self._date_format)
+            formats.insert(0, self._date_format)
+        has_date = any(isinstance(i["fieldValue"], date) for i in items)
+        for n, fmt in enumerate(formats if has_date else [None]):
+            body = [dict(i, fieldValue=fmt(i["fieldValue"]) if fmt and isinstance(i["fieldValue"], date)
+                         else i["fieldValue"]) for i in items]
+            try:
+                await self._call("PUT", f"/contacts/{contact_id}", json={"customFields": body})
+            except HighLevelError as e:
+                if e.status == 400 and has_date and n + 1 < len(formats):
+                    continue
+                raise
+            if fmt:
+                self._date_format = fmt
+            return
 
     async def custom_field_values(self, contact_id: str) -> dict[str, object]:
         """A contact's custom field values by field id."""
@@ -349,6 +381,20 @@ async def push(config, state, api: HighLevelAPI, prospect_id: str, *, tags=(), n
     return True
 
 
+def _date_iso(d: date) -> str:
+    return d.isoformat()
+
+
+def _date_midnight(d: date) -> str:
+    return datetime(d.year, d.month, d.day, tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def _date_epoch_ms(d: date) -> int:
+    return int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp() * 1000)
+
+
+_DATE_FORMATS = (_date_iso, _date_midnight, _date_epoch_ms)
+
 _FIELD_ID = re.compile(r"^[A-Za-z0-9]{15,40}$")
 
 
@@ -376,7 +422,7 @@ async def push_scorecard(config, state, api: HighLevelAPI, prospect_id: str, con
     if await state.get_setting(key) == fingerprint:
         return False
     values = {"score": card.score, "problems": problems or "None found",
-              "checked": _utcnow().date().isoformat()}
+              "checked": _utcnow().date()}
     await api.set_custom_fields(contact_id, {fields[name]: values[name]
                                              for name in ("score", "problems", "checked") if name in fields})
     await state.set_setting(key, fingerprint)
@@ -562,7 +608,7 @@ async def write_check(config, api: HighLevelAPI) -> list[tuple[str, str]]:
     fields = hl.score_fields or {}
     if fields:
         sample = {"score": 42, "problems": "- Test problem from `sellbird highlevel test --write`",
-                  "checked": _utcnow().date().isoformat()}
+                  "checked": _utcnow().date()}
         _, ok = await step("fill store check fields", api.set_custom_fields(
             contact_id, {fields[n]: sample[n] for n in ("score", "problems", "checked") if n in fields}))
         if ok:

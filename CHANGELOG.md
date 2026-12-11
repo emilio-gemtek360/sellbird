@@ -14,6 +14,10 @@ minor versions can still change behaviour.
   now looks up each field's id (token scope `locations/customFields.readonly`,
   or give the ids in `score_fields`), and `sellbird highlevel test --write`
   reads the fields back, so an ignored write shows as failed.
+- **A "Date & time" field refused the check date.** A date is retried in the
+  next format HighLevel may take (date, then date and time, then a
+  timestamp), and the one that worked is kept. A refusal now shows
+  HighLevel's own reason.
 
 ### Added
 
