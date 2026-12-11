@@ -471,8 +471,8 @@ def test_a_refused_date_is_retried_in_the_next_format():
     from datetime import date
     run(api.set_custom_fields("c_x", {"contact.prospector_score": 7, "contact.prospector_checked_on": date(2026, 12, 11)}))
     sent = [c["json"]["customFields"] for c in fake.calls if c["method"] == "PUT"]
-    assert len(sent) == 2 and sent[1][1]["fieldValue"] == "2026-12-11T00:00:00.000Z"
+    assert len(sent) == 2 and sent[1][1]["fieldValue"] == "2026-12-11T12:00:00.000Z"
     run(api.set_custom_fields("c_x", {"contact.prospector_checked_on": date(2026, 12, 12)}))
     last = [c["json"]["customFields"] for c in fake.calls if c["method"] == "PUT"][-1]
-    assert last[0]["fieldValue"] == "2026-12-12T00:00:00.000Z" and len(sent) + 1 == len(
+    assert last[0]["fieldValue"] == "2026-12-12T12:00:00.000Z" and len(sent) + 1 == len(
         [c for c in fake.calls if c["method"] == "PUT"])

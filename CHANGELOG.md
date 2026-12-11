@@ -15,8 +15,8 @@ minor versions can still change behaviour.
   or give the ids in `score_fields`), and `sellbird highlevel test --write`
   reads the fields back, so an ignored write shows as failed.
 - **A "Date & time" field refused the check date.** A date is retried in the
-  next format HighLevel may take (date, then date and time, then a
-  timestamp), and the one that worked is kept. A refusal now shows
+  next format HighLevel may take (date, then noon UTC as date and time,
+  so it shows the same day across the Americas, then a timestamp), and the one that worked is kept. A refusal now shows
   HighLevel's own reason.
 
 ### Added
